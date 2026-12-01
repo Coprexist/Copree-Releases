@@ -27,7 +27,7 @@ python "$dest/scripts/make_app_icons.py"
 # 否则会打出「版本号写着 A、内容却是 B」的包——0.4.14 曾因此重建过一次。
 if [ -n "${TAG:-}" ]; then
   tag_version=${TAG#v}
-  source_version=$(sed -n 's/^    app_version: str = "\([0-9][0-9.]*\)"/\1/p' "$dest/backend/app/config.py")
+  source_version=$(sed -n 's/^    app_version: str = "\([^"]*\)"/\1/p' "$dest/backend/app/config.py")
   if [ "$tag_version" != "$source_version" ]; then
     echo "tag ${TAG} 与源码版本 ${source_version:-未取到} 不一致：先改 backend/app/config.py" >&2
     exit 1
