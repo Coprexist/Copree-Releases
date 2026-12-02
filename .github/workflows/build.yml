@@ -71,7 +71,11 @@ jobs:
             repository_dispatch) tag="$DISPATCH_TAG" ;;
             workflow_dispatch)
               tag="$INPUT_TAG"
-              [ -n "$tag" ] || tag="$REF_NAME"
+              if [ -z "$tag" ]; then
+                # 分支名不是版本号：拿 main 去构建会 checkout main，再发布一个叫 main 的 Release
+                echo "::error title=缺少 tag::手动触发必须填 tag（分支名会被当成版本号）"
+                exit 1
+              fi
               ;;
             schedule)
               # 版本排序的坑：GNU sort -V 认为 1.0.0 是 1.0.0-preview.3 的前缀，短的排前面，
