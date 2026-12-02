@@ -77,11 +77,14 @@ jobs:
           # 漏了 gui.py / api_prefix.py，打出来的 exe 一启动就 ModuleNotFoundError
           # （v0.4.16 的第一版安装包就是这么废的，体积也少了 16MB）。
           # 失败时把现场压进注解：构建日志在 Azure blob 上，网络受限的机器读不到。
-          set -o pipefail
-          bash scripts/stage.sh source 2>&1 | tee /tmp/stage.log
+          # Actions 默认 bash -e：pipeline 失败会直接终止脚本，注解代码根本跑不到，
+          # 所以这里先关掉 -e 自己算状态。-x 把每条命令写进日志，失败时尾部就是现场。
+          set +e
+          bash -x scripts/stage.sh source 2>&1 | tee /tmp/stage.log
           status=${PIPESTATUS[0]}
+          set -e
           if [ "$status" -ne 0 ]; then
-            echo "::error title=staging 失败 exit $status::$(tail -c 1200 /tmp/stage.log | tr '\n' '|')"
+            echo "::error title=staging 失败 exit $status::$(tail -c 1800 /tmp/stage.log | tr '\n' '|')"
             exit "$status"
           fi
           python scripts/check_api_prefix.py
