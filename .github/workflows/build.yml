@@ -85,8 +85,11 @@ jobs:
         run: |
           VER="${{ steps.tag.outputs.tag }}"
           VER="${VER#v}"
+          # VIProductVersion 只认四段纯数字：预发布后缀（1.0.0-preview.1）塞进去 makensis 会报错，
+          # 所以 VER3 保留完整版本（显示用），VER4 取前三段数字再补 .0
+          NUM=$(printf '%s' "$VER" | cut -d- -f1)
           echo "!define VER3 \"$VER\"" > version.nsh
-          echo "!define VER4 \"$VER.0\"" >> version.nsh
+          echo "!define VER4 \"$NUM.0\"" >> version.nsh
           echo "$VER" > version.txt
 
       # 版本文件必须在 PyInstaller 之前落地，否则启动器页脚的版本号读不到
@@ -121,18 +124,36 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          # 安装包里的版本号原先写死 0.3.14，比实际发布落后十个版本；按 tag 注入
-          ver=${TAG#v}
-          if [[ $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            sed -i -E "s/VIProductVersion \"[0-9.]+\"/VIProductVersion \"${ver}.0\"/" installer.nsi
-            sed -i -E "s/(VIAddVersionKey \"FileVersion\" \")[0-9.]+/\1${ver}/" installer.nsi
-          else
-            echo "tag ${TAG} 不是 x.y.z 形式，跳过版本号注入"
+          set -uo pipefail
+          # 版本号由 version.nsh 注入（见上一步），安装脚本里不再有写死的字面量
+          # makensis 的落点随 runner 镜像变化：Chocolatey 的 shim、Program Files、
+          # Program Files (x86) 都见过。写死路径会在镜像更新后变成 exit 127（命令找不到），
+          # 而构建日志在 Azure blob 上、网络受限时读不到，所以找不到就把现场压进注解。
+          find_makensis() {
+            if command -v makensis >/dev/null 2>&1; then command -v makensis; return 0; fi
+            local p
+            for p in "/c/Program Files (x86)/NSIS/makensis.exe" "/c/Program Files/NSIS/makensis.exe" "/c/ProgramData/chocolatey/bin/makensis.exe"; do
+              if [ -f "$p" ]; then echo "$p"; return 0; fi
+            done
+            p=$(find "/c/ProgramData/chocolatey" "/c/Program Files" "/c/Program Files (x86)" -maxdepth 6 -iname makensis.exe 2>/dev/null | head -1)
+            if [ -n "$p" ]; then echo "$p"; return 0; fi
+            return 1
+          }
+          MAKENSIS=$(find_makensis || true)
+          if [ -z "$MAKENSIS" ]; then
+            dirs=$(ls -d /c/Program*/NSIS 2>&1 | paste -sd' ')
+            shims=$(ls /c/ProgramData/chocolatey/bin 2>&1 | paste -sd' ')
+            echo "::error title=找不到 makensis::Program Files: $dirs | choco bin: $shims"
+            exit 1
           fi
-          "/c/Program Files (x86)/NSIS/makensis.exe" installer.nsi || \
-          "/c/Program Files/NSIS/makensis.exe" installer.nsi || \
-          "$(cygpath "$PROGRAMFILES(x86)")/NSIS/makensis.exe" installer.nsi || \
-          "$(cygpath "$PROGRAMFILES")/NSIS/makensis.exe" installer.nsi
+          echo "using $MAKENSIS"
+          "$MAKENSIS" installer.nsi 2>&1 | tee makensis.log
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            tailmsg=$(tail -c 1500 makensis.log | paste -sd'|')
+            echo "::error title=makensis 失败 exit $status::$tailmsg"
+          fi
+          exit "$status"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
