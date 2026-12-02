@@ -9,18 +9,104 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag（如 v0.4.1）'
+        description: 'Release tag（如 v1.0.0）'
         required: false
       build_only:
         description: '只构建、不上传 Release（验证打包链路用）'
         type: boolean
         default: false
+  # 兜底触发：主仓打完 tag 却等不到 dispatch 时，靠这条自己发现新版本（见 detect job）。
+  # 15 分钟一次是因为一次三平台构建约 10 分钟，再密只会重叠。
+  schedule:
+    - cron: '*/15 * * * *'
+
+# 整条发布链路共用一条队列：定时轮询撞上正在跑的构建时排队，而不是把在跑的取消。
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 
 env:
   MAIN_REPO: Coprexist/Copree
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # detect：把四种触发方式归一成「要不要打包、打哪个 tag」
+  #
+  # 为什么要它：GitHub 的 secret 只能写不能读。dispatch token 过期或轮换后，主仓
+  # 打完 tag 也发不出构建请求，而这件事没有任何地方会报错——2026 年就因此静默漏过
+  # 一次发布，靠人肉发现。改成让打包仓自己去问：主仓最新的 v* tag 有 Release 了吗？
+  # 没有就构建。整条链路因此不再依赖任何需要人维护的凭据。
+  #
+  # 前提与代价：
+  #   * 定时任务只跑默认分支上的这份 workflow（改动要合进默认分支才生效）；
+  #   * 公共仓连续 60 天无活动，GitHub 会自动停掉 schedule，需去 Actions 页重新启用；
+  #   * 「还没有 Release」才动手，所以它同时是重试机制：上次构建失败，下次轮询会再来。
+  # ---------------------------------------------------------------------------
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    permissions:
+      contents: read
+    steps:
+      - name: Resolve tag
+        id: resolve
+        shell: bash
+        env:
+          # 事件字段先落到环境变量再进脚本：把外部可控的字符串直接内插进 shell，
+          # 等于把注入面交给触发方——tag 里带一个分号就能改写命令。
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_TAG: ${{ github.event.client_payload.tag }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          MAIN_REPO: ${{ env.MAIN_REPO }}
+          # Release 落在打包仓自己身上（Coprexist/Copree-Releases），主仓只有 v0.3.x 那批
+          # 老 Release。查错仓库不会报错，只会「永远查不到」——于是每 15 分钟重建同一个 tag。
+          RELEASES_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag=""
+          case "$EVENT_NAME" in
+            repository_dispatch) tag="$DISPATCH_TAG" ;;
+            workflow_dispatch)
+              tag="$INPUT_TAG"
+              [ -n "$tag" ] || tag="$REF_NAME"
+              ;;
+            schedule)
+              # 版本排序的坑：GNU sort -V 认为 1.0.0 是 1.0.0-preview.3 的前缀，短的排前面，
+              # 于是预发布会一直压着正式版——1.0.0 发出来那天轮询仍旧只看见 preview.3，
+              # 正式版永远等不到构建。GNU 版本排序里 ~ 比任何字符都小（Debian 对预发布
+              # 就是这么定义的），所以先把 - 换成 ~ 再排，排完换回来：1.0.0~preview.3 < 1.0.0。
+              set +e
+              tags=$(git ls-remote --tags --refs "https://github.com/${MAIN_REPO}.git" 'v*')
+              ls_status=$?
+              set -e
+              if [ "$ls_status" -ne 0 ]; then
+                # 定时任务不该因为一次网络抖动变红：跳过这一轮，15 分钟后自然重试
+                echo "::warning title=读取主仓 tag 失败::git ls-remote 退出码 $ls_status，本次跳过"
+                echo "tag=" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              tag=$(printf '%s\n' "$tags" | sed 's#.*refs/tags/##' | sed 's/-/~/g' |
+                sort -V | tail -1 | tr '~' '-')
+              if [ -z "$tag" ]; then
+                echo "::notice title=无需打包::主仓还没有任何 v* tag"
+              elif gh release view "$tag" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+                echo "::notice title=无需打包::最新 tag $tag 在 $RELEASES_REPO 已经有 Release"
+                tag=""
+              else
+                echo "::notice title=发现待发布的版本::主仓 tag $tag 还没有 Release，开始三平台构建"
+              fi
+              ;;
+            *) tag="$REF_NAME" ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build-windows:
+    needs: detect
+    # 定时轮询没发现新 tag 时 detect 输出空字符串，四个下游 job 一起跳过
+    if: ${{ needs.detect.outputs.tag != '' }}
     runs-on: windows-latest
     env:
       # Windows 控制台代码页不是 UTF-8：脚本里 print 中文会 UnicodeEncodeError。
@@ -34,14 +120,10 @@ jobs:
       - name: Determine tag
         id: tag
         shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            echo "tag=${{ github.event.client_payload.tag }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ inputs.tag || github.ref_name }}" >> $GITHUB_OUTPUT
-          else
-            echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-          fi
+        env:
+          # 走环境变量而不是内插：tag 来自事件载荷或主仓，属于外部字符串
+          DETECTED_TAG: ${{ needs.detect.outputs.tag }}
+        run: echo "tag=$DETECTED_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Checkout main repo
         uses: actions/checkout@v4
@@ -180,6 +262,8 @@ jobs:
           path: source/*.exe
 
   build-macos:
+    needs: detect
+    if: ${{ needs.detect.outputs.tag != '' }}
     runs-on: macos-latest
     steps:
       - name: Checkout packaging repo
@@ -188,14 +272,10 @@ jobs:
       - name: Determine tag
         id: tag
         shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            echo "tag=${{ github.event.client_payload.tag }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ inputs.tag || github.ref_name }}" >> $GITHUB_OUTPUT
-          else
-            echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-          fi
+        env:
+          # 走环境变量而不是内插：tag 来自事件载荷或主仓，属于外部字符串
+          DETECTED_TAG: ${{ needs.detect.outputs.tag }}
+        run: echo "tag=$DETECTED_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Checkout main repo
         uses: actions/checkout@v4
@@ -300,6 +380,8 @@ jobs:
           path: "*.dmg"
 
   build-linux:
+    needs: detect
+    if: ${{ needs.detect.outputs.tag != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout packaging repo
@@ -308,14 +390,10 @@ jobs:
       - name: Determine tag
         id: tag
         shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            echo "tag=${{ github.event.client_payload.tag }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ inputs.tag || github.ref_name }}" >> $GITHUB_OUTPUT
-          else
-            echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-          fi
+        env:
+          # 走环境变量而不是内插：tag 来自事件载荷或主仓，属于外部字符串
+          DETECTED_TAG: ${{ needs.detect.outputs.tag }}
+        run: echo "tag=$DETECTED_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Checkout main repo
         uses: actions/checkout@v4
@@ -416,9 +494,10 @@ jobs:
           path: "*.tar.gz"
 
   release:
-    needs: [build-windows, build-macos, build-linux]
-    # workflow_dispatch 可用 build_only 只验证打包链路，不发布 Release
-    if: ${{ !inputs.build_only }}
+    needs: [detect, build-windows, build-macos, build-linux]
+    # workflow_dispatch 可用 build_only 只验证打包链路，不发布 Release；
+    # detect 判定没有待发布版本时（输出空 tag）这里同样不跑
+    if: ${{ !inputs.build_only && needs.detect.outputs.tag != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -426,14 +505,10 @@ jobs:
       - name: Determine tag
         id: tag
         shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            echo "tag=${{ github.event.client_payload.tag }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ inputs.tag || github.ref_name }}" >> $GITHUB_OUTPUT
-          else
-            echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-          fi
+        env:
+          # 走环境变量而不是内插：tag 来自事件载荷或主仓，属于外部字符串
+          DETECTED_TAG: ${{ needs.detect.outputs.tag }}
+        run: echo "tag=$DETECTED_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Download Windows installer
         uses: actions/download-artifact@v4
