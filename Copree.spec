@@ -5,12 +5,23 @@ from PyInstaller.utils.hooks import collect_submodules
 
 block_cipher = None
 
-# 应用图标：Windows 用 .ico、macOS 用 .icns（都由 frontend/public/brand 下的主图派生，
-# Linux 的 tar.gz 没有图标概念，交给默认）。
+# 产品名与图标都来自主仓根的 branding.json（唯一来源）。改名字/换图标只动那份 JSON，
+# 这里不写死任何名字：app 图标集换了主图或 stem，这里跟着变。
+import json
+from pathlib import Path
+
+_BRANDING = json.loads(Path('branding.json').read_text(encoding='utf-8'))
+_BRAND_NAME = _BRANDING['product']
+_APP_ICON_SPEC = _BRANDING['icons']['app']
+_APP_ICON_DIR = Path(_APP_ICON_SPEC['master']).parent.as_posix()
+_APP_ICON_STEM = _APP_ICON_SPEC.get('stem') or Path(_APP_ICON_SPEC['master']).stem.replace('-512', '')
+
+# 应用图标：Windows 用 .ico、macOS 用 .icns（都由该图标集的主图派生，Linux 的 tar.gz
+# 没有图标概念，交给默认）。安装器另有 installer 图标集，互不影响。
 if sys.platform.startswith('win'):
-    _APP_ICON = 'frontend/public/brand/coprexist-icon.ico'
+    _APP_ICON = _APP_ICON_DIR + '/' + _APP_ICON_STEM + '.ico'
 elif sys.platform == 'darwin':
-    _APP_ICON = 'frontend/public/brand/coprexist-icon.icns'
+    _APP_ICON = _APP_ICON_DIR + '/' + _APP_ICON_STEM + '.icns'
 else:
     _APP_ICON = None
 
@@ -95,7 +106,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='Copree',
+    name=_BRAND_NAME,
     # 图标必须喂给 EXE：快捷方式、任务栏、资源管理器都读 exe 自带图标，
     # 漏掉这一行装完就是白底空白图标（v0.4.16 第二版踩过）。
     icon=_APP_ICON,
@@ -119,5 +130,5 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name='Copree',
+    name=_BRAND_NAME,
 )

@@ -78,6 +78,8 @@ jobs:
           # （v0.4.16 的第一版安装包就是这么废的，体积也少了 16MB）。
           bash scripts/stage.sh source
           python scripts/check_api_prefix.py
+          # 安装器守卫：BOM、品牌是否全走 brand.nsh、MUI 文案 define 的顺序、图标是否在
+          python scripts/check_installer.py source
 
       - name: Launcher version
         shell: bash
@@ -159,7 +161,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Copree-Installer
-          path: source/Copree-Installer.exe
+          # 文件名的唯一来源是 branding.json 的 assets.windows（安装器里由 brand.nsh 渲染）
+          path: source/*.exe
 
   build-macos:
     runs-on: macos-latest
@@ -215,6 +218,24 @@ jobs:
           # 不能掉进 SPA 兜底（见 api_prefix.py 的模块说明）
           python scripts/check_api_prefix.py
 
+      - name: Read branding
+        id: brand
+        shell: bash
+        working-directory: source
+        run: |
+          echo "product=$(python -c \"import json;print(json.load(open('branding.json'))['product'])\")" >> $GITHUB_OUTPUT
+          echo "linux_asset=$(python -c \"import json;print(json.load(open('branding.json'))['assets']['linux'])\")" >> $GITHUB_OUTPUT
+
+      - name: Read branding
+        id: brand
+        shell: bash
+        working-directory: source
+        run: |
+          # 产品名与资产名只有一个来源：主仓根的 branding.json。改名后这里自动跟随，
+          # 不在 workflow 里再抄一份。
+          echo "product=$(python -c \"import json;print(json.load(open('branding.json'))['product'])\")" >> $GITHUB_OUTPUT
+          echo "macos_asset=$(python -c \"import json;print(json.load(open('branding.json'))['assets']['macos'])\")" >> $GITHUB_OUTPUT
+
       - name: PyInstaller (directory mode)
         working-directory: source
         run: |
@@ -254,19 +275,19 @@ jobs:
           done
           # 平台文档：.app 里的 app 数据目录在 Contents/Frameworks 下，
           # read_manual 按 __file__ 上溯四级找根，落点就是 Contents，这里补一份。
-          mkdir -p dist/Copree.app/Contents/docs
-          cp -R docs/guides dist/Copree.app/Contents/docs/
+          mkdir -p dist/${{ steps.brand.outputs.product }}.app/Contents/docs
+          cp -R docs/guides dist/${{ steps.brand.outputs.product }}.app/Contents/docs/
           echo "bundle ok: customtkinter + PIL 已打包，文档已带上"
 
       - name: Create dmg
         run: |
-          hdiutil create -volname "Copree" -srcfolder source/dist/Copree.app -ov -format UDZO Copree.dmg
+          hdiutil create -volname "${{ steps.brand.outputs.product }}" -srcfolder "source/dist/${{ steps.brand.outputs.product }}.app" -ov -format UDZO "${{ steps.brand.outputs.macos_asset }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: Copree-macOS
-          path: Copree.dmg
+          path: "*.dmg"
 
   build-linux:
     runs-on: ubuntu-latest
@@ -363,13 +384,13 @@ jobs:
 
       - name: Create tar.gz
         run: |
-          cd source/dist && tar czf ../../Copree-Linux.tar.gz Copree/
+          cd source/dist && tar czf "../../${{ steps.brand.outputs.linux_asset }}" "${{ steps.brand.outputs.product }}/"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: Copree-Linux
-          path: Copree-Linux.tar.gz
+          path: "*.tar.gz"
 
   release:
     needs: [build-windows, build-macos, build-linux]
@@ -409,6 +430,14 @@ jobs:
           name: Copree-Linux
           path: artifacts
 
+      - name: Read branding
+        id: brand
+        shell: bash
+        run: |
+          # Release 标题里的产品名同样来自主仓 branding.json（按 tag 取，与产物同源）
+          curl -fsSL "https://raw.githubusercontent.com/${{ env.MAIN_REPO }}/${{ steps.tag.outputs.tag }}/branding.json" -o /tmp/branding.json
+          echo "product=$(python -c \"import json;print(json.load(open('/tmp/branding.json'))['product'])\")" >> $GITHUB_OUTPUT
+
       - name: List files
         run: find artifacts -type f
 
@@ -417,10 +446,8 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ steps.tag.outputs.tag }}
-          name: Copree ${{ steps.tag.outputs.tag }}
+          name: ${{ steps.brand.outputs.product }} ${{ steps.tag.outputs.tag }}
           draft: false
           generate_release_notes: true
-          files: |
-            artifacts/Copree-Installer.exe
-            artifacts/Copree.dmg
-            artifacts/Copree-Linux.tar.gz
+          # 目录里的三件产物全部上传；文件名由各 job 从 branding.json 决定
+          files: artifacts/*

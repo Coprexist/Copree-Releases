@@ -7,6 +7,7 @@ Copree 桌面启动器主窗口
 """
 from __future__ import annotations
 
+import json
 import sys
 import time
 import threading
@@ -29,6 +30,32 @@ from .controller import (
 )
 from .widgets import Card, PillSwitch, StatusDot, LogPanel
 
+
+def _branding() -> dict:
+    """读打包进来的 branding.json（_MEIPASS 或源码根）；读不到就回落，不影响启动。
+
+    产品名与图标文件名都从这里取，不在代码里写死——改名字、换图标只动那份 JSON。
+    """
+    bases = []
+    if getattr(sys, "frozen", False):
+        bases.append(Path(sys._MEIPASS))
+    bases.append(Path(__file__).resolve().parent.parent)
+    for base in bases:
+        candidate = base / "branding.json"
+        if candidate.is_file():
+            try:
+                return json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+    return {}
+
+
+_BRAND = _branding()
+PRODUCT = _BRAND.get("product") or "Copree"
+PRODUCT_LABEL = _BRAND.get("product_label") or "Copree 启动器"
+_APP_ICON_SPEC = (_BRAND.get("icons") or {}).get("app") or {}
+APP_ICON_STEM = _APP_ICON_SPEC.get("stem") or "coprexist-app"
+
 POLL_INTERVAL_MS = 250
 AUTO_START_DELAY_MS = 600
 CLOSE_GRACE_SECONDS = 3.0
@@ -39,29 +66,20 @@ _AUTO_RUN_NAME = "CopreeLauncher"
 
 
 def _candidate_logo_paths() -> list[Path]:
-    if getattr(sys, "frozen", False):
-        base = Path(sys._MEIPASS)
-        return [
-            base / "frontend" / "dist" / "brand" / "coprexist-icon.ico",
-            base / "frontend" / "public" / "brand" / "coprexist-icon.ico",
-            base / "frontend" / "dist" / "brand" / "coprexist-icon-512.png",
-            base / "frontend" / "public" / "brand" / "coprexist-icon-512.png",
-            base / "frontend" / "public" / "logo-transparent.ico",
-            base / "frontend" / "dist" / "logo-transparent.ico",
-            base / "frontend" / "dist" / "logo-transparent.png",
-            base / "frontend" / "public" / "logo-transparent.png",
-        ]
-    root = Path(__file__).resolve().parent.parent
-    return [
-        root / "frontend" / "dist" / "brand" / "coprexist-icon.ico",
-        root / "frontend" / "public" / "brand" / "coprexist-icon.ico",
-        root / "frontend" / "dist" / "brand" / "coprexist-icon-512.png",
-        root / "frontend" / "public" / "brand" / "coprexist-icon-512.png",
-        root / "frontend" / "public" / "logo-transparent.ico",
-        root / "frontend" / "dist" / "logo-transparent.ico",
-        root / "frontend" / "dist" / "logo-transparent.png",
-        root / "frontend" / "public" / "logo-transparent.png",
-    ]
+    """启动器图标：先找 app 图标集的产物，再退到旧的透明 logo。
+
+    文件名不写死——branding.json 里 app 图标集的 stem 是什么就用什么，
+    换图标（甚至换成和站点 logo 不同的一张）都不必回来改这里。
+    """
+    base = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+    candidates: list[Path] = []
+    for folder in ("dist", "public"):
+        candidates.append(base / "frontend" / folder / "brand" / (APP_ICON_STEM + ".ico"))
+        candidates.append(base / "frontend" / folder / "brand" / (APP_ICON_STEM + ".icns"))
+    for folder in ("public", "dist"):
+        candidates.append(base / "frontend" / folder / "logo-transparent.ico")
+        candidates.append(base / "frontend" / folder / "logo-transparent.png")
+    return candidates
 
 
 def _app_version() -> str:
@@ -132,12 +150,12 @@ _INSTANCE_LOCK_FILE = None
 
 def _warn_already_running() -> None:
     """已有实例在跑时的提示（此时窗口还没建，用系统弹窗）。"""
-    text = "Copree 启动器已经在运行了。\n\n请在任务栏或系统托盘里找到它。"
+    text = f"{PRODUCT_LABEL}已经在运行了。\n\n请在任务栏或系统托盘里找到它。"
     if sys.platform == "win32":
         try:
             import ctypes
 
-            ctypes.windll.user32.MessageBoxW(None, text, "Copree", 0x40)
+            ctypes.windll.user32.MessageBoxW(None, text, PRODUCT, 0x40)
             return
         except Exception:
             pass
@@ -202,7 +220,7 @@ class CopreeGUI:
         ctk.set_default_color_theme("green")
 
         self.root = ctk.CTk()
-        self.root.title("Copree 启动器")
+        self.root.title(PRODUCT_LABEL)
         self.root.configure(fg_color=theme.CANVAS)
         self.root.minsize(760, 560)
         self._center_window()
@@ -253,7 +271,7 @@ class CopreeGUI:
         title_col = ctk.CTkFrame(brand, fg_color="transparent")
         title_col.pack(side="left")
         self._title_labels = [ctk.CTkLabel(
-            title_col, text="Copree",
+            title_col, text=PRODUCT,
             font=(theme.FONT_UI, 22, "bold"), text_color=theme.TEXT_PRIMARY)]
         self._title_labels[-1].pack(anchor="w")
         self._subtitle_labels = [ctk.CTkLabel(
@@ -351,7 +369,7 @@ class CopreeGUI:
         footer = ctk.CTkFrame(self._home, fg_color="transparent")
         footer.pack(fill="x", padx=32, pady=(0, 12))
         self.footer_left = ctk.CTkLabel(
-            footer, text=f"Copree v{_app_version()}", font=(theme.FONT_UI, 11),
+            footer, text=f"{PRODUCT} v{_app_version()}", font=(theme.FONT_UI, 11),
             text_color=theme.TEXT_MUTED)
         self.footer_left.pack(side="left")
         self.footer_right = ctk.CTkLabel(
@@ -578,13 +596,13 @@ class CopreeGUI:
     def _ask_close_action(self) -> None:
         """三选一：最小化到托盘 / 退出程序 / 取消；可勾「记住我的选择」。"""
         dialog = ctk.CTkToplevel(self.root)
-        dialog.title("关闭 Copree")
+        dialog.title(f"关闭 {PRODUCT}")
         dialog.configure(fg_color=theme.CANVAS)
         dialog.resizable(False, False)
         dialog.transient(self.root)
         dialog.grab_set()
         ctk.CTkLabel(
-            dialog, text="要退出 Copree，还是只关窗口、让服务继续在托盘里运行？",
+            dialog, text=f"要退出 {PRODUCT}，还是只关窗口、让服务继续在托盘里运行？",
             font=(theme.FONT_UI, 13), text_color=theme.TEXT_PRIMARY,
             wraplength=360, justify="left",
         ).pack(padx=24, pady=(22, 10), anchor="w")
@@ -636,7 +654,7 @@ class CopreeGUI:
                 pystray.MenuItem("退出", self._tray_exit),
             )
             self._tray_icon = pystray.Icon(
-                "Copree", tray_img, "Copree 启动器", menu)
+                PRODUCT, tray_img, PRODUCT_LABEL, menu)
             threading.Thread(target=self._tray_icon.run, daemon=True).start()
         except ImportError:
             # pystray 未安装，退回到直接关闭

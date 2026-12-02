@@ -9,6 +9,14 @@ set -euo pipefail
 dest=${1:?用法: scripts/stage.sh <目标目录>}
 here=$(cd "$(dirname "$0")/.." && pwd)
 
+# installer.nsi 里全是中文字面量，makensis 靠 BOM 判断脚本编码。少了 BOM，Windows 上
+# 「选择安装语言」会显示成「é%%œæ<Ó …」、桌面快捷方式变成「Copree å¯åŠ¨å™¨」——
+# 编辑器另存、跨平台复制都可能悄悄丢掉它，所以在入口处守着，不让它进安装包。
+if [ "$(head -c 3 "$here/installer.nsi" | od -An -tx1 | tr -d " \n")" != "efbbbf" ]; then
+  echo "installer.nsi 缺少 UTF-8 BOM：安装界面的中文会变成乱码（见该文件头部说明）" >&2
+  exit 1
+fi
+
 cp "$here"/run_packaged.py \
    "$here"/server_core.py \
    "$here"/api_prefix.py \
@@ -18,6 +26,10 @@ cp "$here"/run_packaged.py \
    "$here"/LICENSE.txt \
    "$dest"/
 cp -r "$here"/gui_app "$dest"/
+
+# 品牌是数据：主仓根的 branding.json 是唯一来源，这里渲染成 brand.nsh 给 installer.nsi 用。
+# 图标没重新生成、branding.json 缺字段都会在这里直接失败，而不是打出一个没图标/名字不对的包。
+python "$here"/scripts/render_brand.py "$dest"
 
 # 品牌图标由主图 frontend/public/brand/coprexist-icon-512.png 派生出各档 PNG、ICO、ICNS。
 # 打包前重跑一次，避免仓库里提交的二进制与主图漂移；改图只需替换主图。
