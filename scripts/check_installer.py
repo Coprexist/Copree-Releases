@@ -90,6 +90,11 @@ def check_brand_nsh() -> list:
     if not BRAND_NSH.is_file():
         return ["缺少 brand.nsh：stage.sh 应调用 scripts/render_brand.py 生成"]
     errors = []
+    if not BRAND_NSH.read_bytes().startswith(codecs.BOM_UTF8):
+        errors.append(
+            "brand.nsh 缺少 UTF-8 BOM：它含中文（产品标签），makensis 会按 ANSI 读，"
+            "安装界面与快捷方式的名字又会变乱码"
+        )
     for line in BRAND_NSH.read_text(encoding="utf-8").splitlines():
         if "BRAND_ICON_" not in line:
             continue

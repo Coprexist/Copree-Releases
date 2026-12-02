@@ -59,7 +59,9 @@ def main() -> None:
         "",
     ]
     out = DEST / "brand.nsh"
-    out.write_text(chr(10).join(lines), encoding="utf-8")
+    # 写 UTF-8 with BOM：makensis 对被 include 的脚本同样靠 BOM 判编码。少了 BOM，
+    # brand.nsh 里的产品标签会在安装界面上变成乱码——和 installer.nsi 是同一个坑。
+    out.write_text(chr(10).join(lines), encoding="utf-8-sig")
     print("brand.nsh 已生成：%s（产品 %s，安装器图标 %s）" % (out.name, product, installer_icon.name))
 
 

@@ -225,8 +225,11 @@ jobs:
         run: |
           # 产品名与资产名只有一个来源：主仓根的 branding.json。改名后这里自动跟随，
           # 不在 workflow 里再抄一份。
-          echo "product=$(python -c \"import json;print(json.load(open('branding.json'))['product'])\")" >> $GITHUB_OUTPUT
-          echo "macos_asset=$(python -c \"import json;print(json.load(open('branding.json'))['assets']['macos'])\")" >> $GITHUB_OUTPUT
+          # python 代码用单引号包住：外层双引号里再转义引号，bash 在 $() 里会解析出错。
+          product=$(python -c 'import json;print(json.load(open("branding.json"))["product"])')
+          macos_asset=$(python -c 'import json;print(json.load(open("branding.json"))["assets"]["macos"])')
+          echo "product=$product" >> "$GITHUB_OUTPUT"
+          echo "macos_asset=$macos_asset" >> "$GITHUB_OUTPUT"
 
       - name: PyInstaller (directory mode)
         working-directory: source
@@ -342,8 +345,11 @@ jobs:
         run: |
           # 产品名与资产名只有一个来源：主仓根的 branding.json。改名后这里自动跟随，
           # 不在 workflow 里再抄一份。
-          echo "product=$(python -c \"import json;print(json.load(open('branding.json'))['product'])\")" >> $GITHUB_OUTPUT
-          echo "linux_asset=$(python -c \"import json;print(json.load(open('branding.json'))['assets']['linux'])\")" >> $GITHUB_OUTPUT
+          # python 代码用单引号包住：外层双引号里再转义引号，bash 在 $() 里会解析出错。
+          product=$(python -c 'import json;print(json.load(open("branding.json"))["product"])')
+          linux_asset=$(python -c 'import json;print(json.load(open("branding.json"))["assets"]["linux"])')
+          echo "product=$product" >> "$GITHUB_OUTPUT"
+          echo "linux_asset=$linux_asset" >> "$GITHUB_OUTPUT"
 
       - name: PyInstaller (directory mode)
         working-directory: source
@@ -438,7 +444,8 @@ jobs:
         run: |
           # Release 标题里的产品名同样来自主仓 branding.json（按 tag 取，与产物同源）
           curl -fsSL "https://raw.githubusercontent.com/${{ env.MAIN_REPO }}/${{ steps.tag.outputs.tag }}/branding.json" -o /tmp/branding.json
-          echo "product=$(python -c \"import json;print(json.load(open('/tmp/branding.json'))['product'])\")" >> $GITHUB_OUTPUT
+          product=$(python -c 'import json;print(json.load(open("/tmp/branding.json"))["product"])')
+          echo "product=$product" >> "$GITHUB_OUTPUT"
 
       - name: List files
         run: find artifacts -type f
