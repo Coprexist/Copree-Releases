@@ -22,6 +22,11 @@ env:
 jobs:
   build-windows:
     runs-on: windows-latest
+    env:
+      # Windows 控制台代码页不是 UTF-8：脚本里 print 中文会 UnicodeEncodeError。
+      # 脚本自己也做了 stdout.reconfigure 兜底，这里再兜一层。
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
     steps:
       - name: Checkout packaging repo
         uses: actions/checkout@v4
