@@ -17,6 +17,7 @@
 """
 import codecs
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -125,6 +126,9 @@ def main() -> int:
         print("安装器检查未通过：")
         for err in errors:
             print("  ✘", err)
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                # 构建日志在 Azure blob 上，网络受限时读不到；注解是唯一稳定的观测通道。
+                print("::error::" + err)
         return 1
     print("安装器检查通过：BOM 在、品牌全走 brand.nsh、MUI 文案顺序正确、图标齐")
     return 0

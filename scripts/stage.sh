@@ -9,20 +9,10 @@ set -euo pipefail
 dest=${1:?用法: scripts/stage.sh <目标目录>}
 here=$(cd "$(dirname "$0")/.." && pwd)
 
-# installer.nsi 里全是中文字面量，makensis 靠 BOM 判断脚本编码。少了 BOM，Windows 上
-# 「选择安装语言」会显示成「é%%œæ<Ó …」、桌面快捷方式变成「Copree å¯åŠ¨å™¨」——
-# 编辑器另存、跨平台复制都可能悄悄丢掉它，所以在入口处守着，不让它进安装包。
-python - "$here/installer.nsi" <<'PY'
-import codecs
-import sys
-
-# 用 python 而不是 head/od/tr 组合：三个平台上都要稳，Git Bash 的 coreutils 未必齐。
-raw = open(sys.argv[1], "rb").read(3)
-if raw != codecs.BOM_UTF8:
-    print("installer.nsi 缺少 UTF-8 BOM：安装界面的中文会变成乱码（见该文件头部说明）", file=sys.stderr)
-    raise SystemExit(1)
-PY
-
+# installer.nsi 的编码（UTF-8 with BOM）由 Windows job 的 scripts/check_installer.py 守着：
+# 反正是它读那份脚本，BOM 错了第一个红。这里不再重复检查——stage.sh 三平台共用，而 BOM
+# 只影响 Windows 上的 makensis；再说跨平台传绝对路径给 python 在 Windows 上会被当成
+# /d/... 这种 MSYS 路径而打不开，索性把这件事放到读文件的那一侧。
 cp "$here"/run_packaged.py \
    "$here"/server_core.py \
    "$here"/api_prefix.py \

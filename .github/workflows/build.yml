@@ -76,7 +76,14 @@ jobs:
           # 三个平台共用一份 staging 清单。Windows 原先自己留了一份 cp 列表，
           # 漏了 gui.py / api_prefix.py，打出来的 exe 一启动就 ModuleNotFoundError
           # （v0.4.16 的第一版安装包就是这么废的，体积也少了 16MB）。
-          bash scripts/stage.sh source
+          # 失败时把现场压进注解：构建日志在 Azure blob 上，网络受限的机器读不到。
+          set -o pipefail
+          bash scripts/stage.sh source 2>&1 | tee /tmp/stage.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=staging 失败 exit $status::$(tail -c 1200 /tmp/stage.log | tr '\n' '|')"
+            exit "$status"
+          fi
           python scripts/check_api_prefix.py
           # 安装器守卫：BOM、品牌是否全走 brand.nsh、MUI 文案 define 的顺序、图标是否在
           python scripts/check_installer.py source
