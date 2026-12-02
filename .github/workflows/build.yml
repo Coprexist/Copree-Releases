@@ -223,14 +223,6 @@ jobs:
         shell: bash
         working-directory: source
         run: |
-          echo "product=$(python -c \"import json;print(json.load(open('branding.json'))['product'])\")" >> $GITHUB_OUTPUT
-          echo "linux_asset=$(python -c \"import json;print(json.load(open('branding.json'))['assets']['linux'])\")" >> $GITHUB_OUTPUT
-
-      - name: Read branding
-        id: brand
-        shell: bash
-        working-directory: source
-        run: |
           # 产品名与资产名只有一个来源：主仓根的 branding.json。改名后这里自动跟随，
           # 不在 workflow 里再抄一份。
           echo "product=$(python -c \"import json;print(json.load(open('branding.json'))['product'])\")" >> $GITHUB_OUTPUT
@@ -342,6 +334,16 @@ jobs:
           # 打包版独有的 /api 前缀中间件守卫：带 query 的请求必须命中真实路由，
           # 不能掉进 SPA 兜底（见 api_prefix.py 的模块说明）
           python scripts/check_api_prefix.py
+
+      - name: Read branding
+        id: brand
+        shell: bash
+        working-directory: source
+        run: |
+          # 产品名与资产名只有一个来源：主仓根的 branding.json。改名后这里自动跟随，
+          # 不在 workflow 里再抄一份。
+          echo "product=$(python -c \"import json;print(json.load(open('branding.json'))['product'])\")" >> $GITHUB_OUTPUT
+          echo "linux_asset=$(python -c \"import json;print(json.load(open('branding.json'))['assets']['linux'])\")" >> $GITHUB_OUTPUT
 
       - name: PyInstaller (directory mode)
         working-directory: source
