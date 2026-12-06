@@ -28,8 +28,44 @@ cp -r "$here"/gui_app "$dest"/
 python "$here"/scripts/render_brand.py "$dest"
 
 # 品牌图标由主图 frontend/public/brand/coprexist-icon-512.png 派生出各档 PNG、ICO、ICNS。
-# 打包前重跑一次，避免仓库里提交的二进制与主图漂移；改图只需替换主图。
-python "$dest/scripts/make_app_icons.py"
+# 产物随仓库提交；改图的人在本地跑 scripts/make_app_icons.py 并把派生结果一起提交。
+#
+# 构建机不装 cairosvg：矢量母图渲染要 cairo，Windows 上还得有 GTK 的 DLL，三平台各装一套
+# 并不划算。所以这里只补「缺」——产物齐全就跳过，缺了才渲染。缺产物意味着有人换了主图
+# 却没提交派生结果，那本来就该在构建时红，而不是打出一个图标对不上的包。
+icon_missing=$(python - "$dest" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root / "scripts"))
+import make_app_icons as icons  # 只借它的尺寸表与图标集解析；import 不触发渲染
+
+branding = json.loads((root / "branding.json").read_text(encoding="utf-8"))
+missing = []
+for spec in icons._icon_sets(branding).values():
+    master = root / spec["master"]
+    out_dir = master.parent
+    stem = spec.get("stem") or master.stem.replace("-512", "")
+    targets = spec.get("targets") or ["png", "ico", "icns"]
+    want = []
+    if "png" in targets:
+        want += [out_dir / f"{stem}-{size}.png" for size in icons.PNG_SIZES]
+    if "ico" in targets:
+        want.append(out_dir / f"{stem}.ico")
+    if "icns" in targets:
+        want.append(out_dir / f"{stem}.icns")
+    missing += [p.name for p in want if not p.is_file()]
+print(" ".join(missing))
+PY
+)
+if [ -n "$icon_missing" ]; then
+  echo "图标产物缺失（${icon_missing}），重新渲染" >&2
+  python "$dest/scripts/make_app_icons.py"
+else
+  echo "图标产物齐全，跳过渲染（构建机无 cairosvg）"
+fi
 
 # 版本号的唯一来源是 tag：源码里的 app_version 与 tag 不一致就直接失败。
 # 否则会打出「版本号写着 A、内容却是 B」的包——0.4.14 曾因此重建过一次。
