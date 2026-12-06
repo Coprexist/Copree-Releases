@@ -201,6 +201,15 @@ jobs:
           echo "$VER" > version.txt
 
       # 版本文件必须在 PyInstaller 之前落地，否则启动器页脚的版本号读不到
+      # 随包 Python 运行时：桌面端 frozen 之后 sys.executable 是产品本身，脚本沙箱另需一个
+      # 真解释器。下载与校验都在主仓 scripts/python_runtime.py 里，主仓与发布仓之间只有这
+      # 一条约定：PyInstaller 之前跑一次 fetch。失败即停——静默缺运行时的包，在用户机器上
+      # 表现为 run_script 不存在，比构建红难查得多。
+      - name: Fetch bundled Python runtime
+        working-directory: source
+        shell: bash
+        run: python scripts/python_runtime.py fetch
+
       - name: PyInstaller (directory mode)
         working-directory: source
         run: pyinstaller Copree.spec
@@ -335,6 +344,15 @@ jobs:
           echo "product=$product" >> "$GITHUB_OUTPUT"
           echo "macos_asset=$macos_asset" >> "$GITHUB_OUTPUT"
 
+      # 随包 Python 运行时：桌面端 frozen 之后 sys.executable 是产品本身，脚本沙箱另需一个
+      # 真解释器。下载与校验都在主仓 scripts/python_runtime.py 里，主仓与发布仓之间只有这
+      # 一条约定：PyInstaller 之前跑一次 fetch。失败即停——静默缺运行时的包，在用户机器上
+      # 表现为 run_script 不存在，比构建红难查得多。
+      - name: Fetch bundled Python runtime
+        working-directory: source
+        shell: bash
+        run: python scripts/python_runtime.py fetch
+
       - name: PyInstaller (directory mode)
         working-directory: source
         run: |
@@ -452,6 +470,15 @@ jobs:
           linux_asset=$(python -c 'import json;print(json.load(open("branding.json"))["assets"]["linux"])')
           echo "product=$product" >> "$GITHUB_OUTPUT"
           echo "linux_asset=$linux_asset" >> "$GITHUB_OUTPUT"
+
+      # 随包 Python 运行时：桌面端 frozen 之后 sys.executable 是产品本身，脚本沙箱另需一个
+      # 真解释器。下载与校验都在主仓 scripts/python_runtime.py 里，主仓与发布仓之间只有这
+      # 一条约定：PyInstaller 之前跑一次 fetch。失败即停——静默缺运行时的包，在用户机器上
+      # 表现为 run_script 不存在，比构建红难查得多。
+      - name: Fetch bundled Python runtime
+        working-directory: source
+        shell: bash
+        run: python scripts/python_runtime.py fetch
 
       - name: PyInstaller (directory mode)
         working-directory: source
