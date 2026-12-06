@@ -356,25 +356,7 @@ jobs:
       - name: PyInstaller (directory mode)
         working-directory: source
         run: |
-          pyinstaller --noconfirm --windowed \
-            --name Copree \
-            --add-data "backend/app:app" \
-            --add-data "frontend/dist:frontend/dist" \
-            --add-data "gui_app:gui_app" \
-            --add-data "docs/guides:docs/guides" \
-            --hidden-import gui_app \
-            --hidden-import customtkinter \
-            --hidden-import uvicorn.logging \
-            --hidden-import uvicorn.loops \
-            --hidden-import uvicorn.loops.auto \
-            --hidden-import uvicorn.protocols \
-            --hidden-import uvicorn.protocols.http \
-            --hidden-import uvicorn.protocols.http.auto \
-            --hidden-import uvicorn.protocols.websockets \
-            --hidden-import uvicorn.protocols.websockets.auto \
-            --hidden-import uvicorn.lifespan \
-            --hidden-import uvicorn.lifespan.on \
-            run_packaged.py
+          pyinstaller Copree.spec
 
       - name: Verify GUI bundle
         shell: bash
@@ -483,25 +465,7 @@ jobs:
       - name: PyInstaller (directory mode)
         working-directory: source
         run: |
-          pyinstaller --noconfirm --windowed \
-            --name Copree \
-            --add-data "backend/app:app" \
-            --add-data "frontend/dist:frontend/dist" \
-            --add-data "gui_app:gui_app" \
-            --add-data "docs/guides:docs/guides" \
-            --hidden-import gui_app \
-            --hidden-import customtkinter \
-            --hidden-import uvicorn.logging \
-            --hidden-import uvicorn.loops \
-            --hidden-import uvicorn.loops.auto \
-            --hidden-import uvicorn.protocols \
-            --hidden-import uvicorn.protocols.http \
-            --hidden-import uvicorn.protocols.http.auto \
-            --hidden-import uvicorn.protocols.websockets \
-            --hidden-import uvicorn.protocols.websockets.auto \
-            --hidden-import uvicorn.lifespan \
-            --hidden-import uvicorn.lifespan.on \
-            run_packaged.py
+          pyinstaller Copree.spec
 
       - name: Verify GUI bundle
         shell: bash

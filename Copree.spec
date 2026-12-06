@@ -1,6 +1,6 @@
 import sys
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 # -*- mode: python ; coding: utf-8 -*-
 
 block_cipher = None
@@ -25,6 +25,14 @@ elif sys.platform == 'darwin':
 else:
     _APP_ICON = None
 
+# 随包 Python 运行时：由主仓 scripts/python_runtime.py fetch 产出（CI 在 PyInstaller 之前跑）。
+# 桌面端 frozen 之后 sys.executable 指向产品本身，脚本沙箱的 run_script 另需要一份真解释器。
+# 目录不存在就跳过——这种情况产物里没有 run_script，但不至于让打包失败（本地打包不跑 fetch）。
+_RUNTIME_DATAS = []
+_runtime_dir = Path('runtime/python')
+if _runtime_dir.is_dir():
+    _RUNTIME_DATAS.append((_runtime_dir.as_posix(), 'python'))
+
 a = Analysis(
     ['run_packaged.py'],
     pathex=[],
@@ -32,10 +40,14 @@ a = Analysis(
     datas=[
         ('backend/app', 'app'),
         ('frontend/dist', 'frontend/dist'),
+        ('gui_app', 'gui_app'),
         # 平台文档：read_manual 工具（AI 查用户手册/创建 AI 参考/世界技能参考）从
         # _MEIPASS/docs/guides 读。只带 guides（256K），整份 docs 有 13M 的截图。
         ('docs/guides', 'docs/guides'),
-    ],
+    ] + _RUNTIME_DATAS + collect_data_files('customtkinter')
+      # tzdata 只有数据文件没有模块逻辑：Windows 上没有系统时区库，
+      # zoneinfo 全靠它，漏了就是 ZoneInfoNotFoundError（私信触发回复时直接崩）
+      + collect_data_files('tzdata'),
 
     hiddenimports=[
         'pydantic_settings',
@@ -58,6 +70,12 @@ a = Analysis(
         'bcrypt',
         'python_multipart',
         'cryptography.fernet',
+        # 桌面壳：入口 run_packaged.py 只 import gui，gui_app 是包内被动态引用的一层，
+        # 静态分析看得见 import，但保留显式声明——它一旦漏了，是「界面能起、点开某面板崩」。
+        'gui_app',
+        'customtkinter',
+        # tzdata 只有数据文件没有模块逻辑，静态分析看不见；Windows 上没有系统时区库
+        'tzdata',
     ] + collect_submodules('passlib') + collect_submodules('jose'),
     hookspath=[],
     hooksconfig={},
