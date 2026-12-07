@@ -240,6 +240,10 @@ jobs:
           # gui.py 漏拷时 PyInstaller 只写 warning 不失败，装到用户机器上才炸。
           # customtkinter / PIL 是 GUI 链的探针：它们在 dist 里，说明 Analysis 真的分析到了 gui.py。
           set -euo pipefail
+          # 体积构成直接进日志：包变大时不必再下载几百 MB 去猜是哪一项。
+          du -sh dist/* 2>/dev/null | sort -h | tail -5
+          du -sh dist/*/_internal/* 2>/dev/null | sort -h | tail -12
+          echo "--- 体积构成结束 ---"
           # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
           # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
           if ! find dist -maxdepth 6 \( -name python3 -o -name python.exe \) | grep -q .; then
@@ -426,6 +430,10 @@ jobs:
           # gui.py 漏拷时 PyInstaller 只写 warning 不失败，装到用户机器上才炸。
           # customtkinter / PIL 是 GUI 链的探针：它们在 dist 里，说明 Analysis 真的分析到了 gui.py。
           set -euo pipefail
+          # 体积构成直接进日志：包变大时不必再下载几百 MB 去猜是哪一项。
+          du -sh dist/* 2>/dev/null | sort -h | tail -5
+          du -sh dist/*/_internal/* 2>/dev/null | sort -h | tail -12
+          echo "--- 体积构成结束 ---"
           # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
           # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
           if ! find dist -maxdepth 6 \( -name python3 -o -name python.exe \) | grep -q .; then
@@ -562,6 +570,10 @@ jobs:
           # gui.py 漏拷时 PyInstaller 只写 warning 不失败，装到用户机器上才炸。
           # customtkinter / PIL 是 GUI 链的探针：它们在 dist 里，说明 Analysis 真的分析到了 gui.py。
           set -euo pipefail
+          # 体积构成直接进日志：包变大时不必再下载几百 MB 去猜是哪一项。
+          du -sh dist/* 2>/dev/null | sort -h | tail -5
+          du -sh dist/*/_internal/* 2>/dev/null | sort -h | tail -12
+          echo "--- 体积构成结束 ---"
           # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
           # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
           if ! find dist -maxdepth 6 \( -name python3 -o -name python.exe \) | grep -q .; then
