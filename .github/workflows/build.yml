@@ -402,6 +402,23 @@ jobs:
             exit "$status"
           fi
 
+      # macOS 的产物是 .app，_MEIPASS 指向 Contents/Frameworks，所以随包解释器的落点是
+      # Contents/Frameworks/python——与其它平台的 _MEIPASS/python 同构，_resolve_interpreter
+      # 不需要平台分叉。这一侧不走 spec 的 datas：COLLECT 处理该目录会报
+      # NotADirectoryError（原因见 Copree.spec 里的注释）。
+      - name: Inject bundled Python runtime
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d runtime/python || { echo "缺少 runtime/python：fetch 没跑或失败" >&2; exit 1; }
+          frameworks="dist/${{ steps.brand.outputs.product }}.app/Contents/Frameworks"
+          mkdir -p "$frameworks"
+          rm -rf "$frameworks/python"
+          cp -R runtime/python "$frameworks/python"
+          # 立刻跑一次：解释器起不来就不该继续往下打成 dmg。
+          "$frameworks/python/bin/python3" -c 'import sys; print("runtime ok:", sys.version.split()[0])'
+
       - name: Verify GUI bundle
         shell: bash
         working-directory: source

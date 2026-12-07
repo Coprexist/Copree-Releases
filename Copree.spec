@@ -30,7 +30,11 @@ else:
 # 目录不存在就跳过——这种情况产物里没有 run_script，但不至于让打包失败（本地打包不跑 fetch）。
 _RUNTIME_DATAS = []
 _runtime_dir = Path('runtime/python')
-if _runtime_dir.is_dir():
+# macOS 例外：这个目录里的符号链接经 PyInstaller 的 COLLECT 处理后，会把
+# _internal/python/bin 误建成文件（NotADirectoryError: Not a directory），解引用也
+# 没能绕开。mac 的产物形态是 .app，注入点也不一样，所以那一侧改成 PyInstaller 之后
+# 由 workflow 直接复制进 Contents/Frameworks/python（与 _MEIPASS/python 同构）。
+if _runtime_dir.is_dir() and sys.platform != 'darwin':
     _RUNTIME_DATAS.append((_runtime_dir.as_posix(), 'python'))
 
 a = Analysis(
@@ -150,3 +154,18 @@ coll = COLLECT(
     upx_exclude=[],
     name=_BRAND_NAME,
 )
+
+# macOS 的产物形态是 .app：COLLECT 只产出一个目录，BUNDLE 才把它包成 .app。发布流程的
+# dmg 步骤是 `hdiutil create -srcfolder dist/<产品>.app`，没有这层就无从打包。
+# 图标必须喂给 BUNDLE（macOS 的图标在 app 包内，不像 Windows 挂在 exe 上）。
+if sys.platform == 'darwin':
+    app = BUNDLE(
+        coll,
+        name=_BRAND_NAME + '.app',
+        icon=_APP_ICON,
+        bundle_identifier='top.coprexist.' + _BRAND_NAME.lower(),
+        info_plist={
+            'NSHighResolutionCapable': 'True',
+            'LSMinimumSystemVersion': '11.0',
+        },
+    )
