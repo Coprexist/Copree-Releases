@@ -212,7 +212,18 @@ jobs:
 
       - name: PyInstaller (directory mode)
         working-directory: source
-        run: pyinstaller Copree.spec
+        shell: bash
+        run: |
+          # 构建日志落在 Azure blob 上，受限网络读不到；失败时把尾部压进注解，
+          # 这是 Actions 页面上唯一能直接看到现场的地方（stage.sh 同理）。
+          set +e
+          pyinstaller Copree.spec 2>&1 | tee /tmp/pyinstaller.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=PyInstaller 失败 exit $status::$(tail -c 2000 /tmp/pyinstaller.log | paste -sd'|' -)"
+            exit "$status"
+          fi
 
       - name: Verify GUI bundle
         shell: bash
@@ -221,6 +232,13 @@ jobs:
           # gui.py 漏拷时 PyInstaller 只写 warning 不失败，装到用户机器上才炸。
           # customtkinter / PIL 是 GUI 链的探针：它们在 dist 里，说明 Analysis 真的分析到了 gui.py。
           set -euo pipefail
+          # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
+          # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
+          if ! find dist -maxdepth 6 -type f \( -name python3 -o -name python.exe \) | grep -q .; then
+            echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与 spec 的 datas）" >&2
+            find dist -maxdepth 3 -type d | head -20 >&2
+            exit 1
+          fi
           for m in customtkinter PIL; do
             if ! find dist -maxdepth 4 -type d -name "$m" | grep -q .; then
               echo "dist 里没有 $m：GUI 依赖没被打进包，检查 staging 与 spec" >&2
@@ -355,8 +373,18 @@ jobs:
 
       - name: PyInstaller (directory mode)
         working-directory: source
+        shell: bash
         run: |
-          pyinstaller Copree.spec
+          # 构建日志落在 Azure blob 上，受限网络读不到；失败时把尾部压进注解，
+          # 这是 Actions 页面上唯一能直接看到现场的地方（stage.sh 同理）。
+          set +e
+          pyinstaller Copree.spec 2>&1 | tee /tmp/pyinstaller.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=PyInstaller 失败 exit $status::$(tail -c 2000 /tmp/pyinstaller.log | paste -sd'|' -)"
+            exit "$status"
+          fi
 
       - name: Verify GUI bundle
         shell: bash
@@ -365,6 +393,13 @@ jobs:
           # gui.py 漏拷时 PyInstaller 只写 warning 不失败，装到用户机器上才炸。
           # customtkinter / PIL 是 GUI 链的探针：它们在 dist 里，说明 Analysis 真的分析到了 gui.py。
           set -euo pipefail
+          # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
+          # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
+          if ! find dist -maxdepth 6 -type f \( -name python3 -o -name python.exe \) | grep -q .; then
+            echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与 spec 的 datas）" >&2
+            find dist -maxdepth 3 -type d | head -20 >&2
+            exit 1
+          fi
           for m in customtkinter PIL; do
             if ! find dist -maxdepth 4 -type d -name "$m" | grep -q .; then
               echo "dist 里没有 $m：GUI 依赖没被打进包，检查 staging 与 spec" >&2
@@ -421,7 +456,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r source/backend/requirements.txt
-          pip install customtkinter pystray pyinstaller
+          # 三个平台用同一份 GUI 依赖清单：Linux 过去手写 customtkinter/pystray/pyinstaller，
+          # 少了 Pillow（靠别的包传递装上才没出事），spec 里 collect_data_files 一缺就红。
+          pip install -r gui-requirements.txt
 
       - name: Build frontend
         shell: bash
@@ -464,8 +501,18 @@ jobs:
 
       - name: PyInstaller (directory mode)
         working-directory: source
+        shell: bash
         run: |
-          pyinstaller Copree.spec
+          # 构建日志落在 Azure blob 上，受限网络读不到；失败时把尾部压进注解，
+          # 这是 Actions 页面上唯一能直接看到现场的地方（stage.sh 同理）。
+          set +e
+          pyinstaller Copree.spec 2>&1 | tee /tmp/pyinstaller.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=PyInstaller 失败 exit $status::$(tail -c 2000 /tmp/pyinstaller.log | paste -sd'|' -)"
+            exit "$status"
+          fi
 
       - name: Verify GUI bundle
         shell: bash
@@ -474,6 +521,13 @@ jobs:
           # gui.py 漏拷时 PyInstaller 只写 warning 不失败，装到用户机器上才炸。
           # customtkinter / PIL 是 GUI 链的探针：它们在 dist 里，说明 Analysis 真的分析到了 gui.py。
           set -euo pipefail
+          # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
+          # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
+          if ! find dist -maxdepth 6 -type f \( -name python3 -o -name python.exe \) | grep -q .; then
+            echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与 spec 的 datas）" >&2
+            find dist -maxdepth 3 -type d | head -20 >&2
+            exit 1
+          fi
           for m in customtkinter PIL; do
             if ! find dist -maxdepth 4 -type d -name "$m" | grep -q .; then
               echo "dist 里没有 $m：GUI 依赖没被打进包，检查 staging 与 spec" >&2
