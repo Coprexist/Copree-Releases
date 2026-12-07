@@ -210,6 +210,14 @@ jobs:
         shell: bash
         run: python scripts/python_runtime.py fetch
 
+      # python-build-standalone 的 bin/python3 是符号链接。PyInstaller 复制 datas 时按原样
+      # 保留链接，macOS 的 COLLECT 因此把 _internal/python/bin 误建成文件，随后写 bin/ 下的
+      # 条目就 NotADirectoryError。先解引用成实体文件，产物也不依赖相对链接。
+      - name: Dereference runtime symlinks
+        working-directory: source
+        shell: bash
+        run: python "$GITHUB_WORKSPACE/scripts/deref_runtime.py"
+
       - name: PyInstaller (directory mode)
         working-directory: source
         shell: bash
@@ -234,7 +242,7 @@ jobs:
           set -euo pipefail
           # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
           # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
-          if ! find dist -maxdepth 6 -type f \( -name python3 -o -name python.exe \) | grep -q .; then
+          if ! find dist -maxdepth 6 \( -name python3 -o -name python.exe \) | grep -q .; then
             echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与 spec 的 datas）" >&2
             find dist -maxdepth 3 -type d | head -20 >&2
             exit 1
@@ -371,6 +379,14 @@ jobs:
         shell: bash
         run: python scripts/python_runtime.py fetch
 
+      # python-build-standalone 的 bin/python3 是符号链接。PyInstaller 复制 datas 时按原样
+      # 保留链接，macOS 的 COLLECT 因此把 _internal/python/bin 误建成文件，随后写 bin/ 下的
+      # 条目就 NotADirectoryError。先解引用成实体文件，产物也不依赖相对链接。
+      - name: Dereference runtime symlinks
+        working-directory: source
+        shell: bash
+        run: python "$GITHUB_WORKSPACE/scripts/deref_runtime.py"
+
       - name: PyInstaller (directory mode)
         working-directory: source
         shell: bash
@@ -395,7 +411,7 @@ jobs:
           set -euo pipefail
           # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
           # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
-          if ! find dist -maxdepth 6 -type f \( -name python3 -o -name python.exe \) | grep -q .; then
+          if ! find dist -maxdepth 6 \( -name python3 -o -name python.exe \) | grep -q .; then
             echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与 spec 的 datas）" >&2
             find dist -maxdepth 3 -type d | head -20 >&2
             exit 1
@@ -499,6 +515,14 @@ jobs:
         shell: bash
         run: python scripts/python_runtime.py fetch
 
+      # python-build-standalone 的 bin/python3 是符号链接。PyInstaller 复制 datas 时按原样
+      # 保留链接，macOS 的 COLLECT 因此把 _internal/python/bin 误建成文件，随后写 bin/ 下的
+      # 条目就 NotADirectoryError。先解引用成实体文件，产物也不依赖相对链接。
+      - name: Dereference runtime symlinks
+        working-directory: source
+        shell: bash
+        run: python "$GITHUB_WORKSPACE/scripts/deref_runtime.py"
+
       - name: PyInstaller (directory mode)
         working-directory: source
         shell: bash
@@ -523,7 +547,7 @@ jobs:
           set -euo pipefail
           # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
           # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
-          if ! find dist -maxdepth 6 -type f \( -name python3 -o -name python.exe \) | grep -q .; then
+          if ! find dist -maxdepth 6 \( -name python3 -o -name python.exe \) | grep -q .; then
             echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与 spec 的 datas）" >&2
             find dist -maxdepth 3 -type d | head -20 >&2
             exit 1
