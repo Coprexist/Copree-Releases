@@ -647,6 +647,40 @@ jobs:
       - name: List files
         run: find artifacts -type f
 
+      # Release 正文 = 主仓 backend/app/resources/release_notes/<version>.md 的正文，
+      # 与实例内管理员看到的升级弹窗同源（分工见主仓 docs/dev/release_notes.md）。
+      #
+      # 为什么在构建时按 tag 现取，而不是让主仓把说明塞进 dispatch 载荷：触发方式有四种
+      # （tag 推送、repository_dispatch、定时轮询、手动），只有一种带得动载荷；而说明文件
+      # 本身就躺在那个 tag 里，四种触发都能从同一个地方取到。
+      - name: Resolve release notes
+        id: notes
+        shell: bash
+        env:
+          # 走环境变量而不是内插：tag 来自事件载荷或主仓，属于外部字符串
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          url="https://raw.githubusercontent.com/${{ env.MAIN_REPO }}/${TAG}/backend/app/resources/release_notes/${version}.md"
+          if curl -fsSL "$url" -o /tmp/notes.md; then
+            # 去掉 front matter（首尾 --- 之间），正文直接当 Release 正文
+            awk 'NR==1 && $0=="---" { fm=1; next }
+                 fm && $0=="---" { fm=0; next }
+                 fm { next }
+                 !started && $0=="" { next }
+                 { started=1; print }' /tmp/notes.md > /tmp/release-body.md
+          fi
+          if [ -s /tmp/release-body.md ]; then
+            echo "has_body=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Release 正文取自主仓更新说明::${url}"
+          else
+            # 取不到就退回一页里的 CHANGELOG 链接，绝不悄悄发一个空正文
+            printf '这版的更新说明见主仓 CHANGELOG：https://github.com/${{ env.MAIN_REPO }}/blob/%s/CHANGELOG.md\n' "$TAG" > /tmp/release-body.md
+            echo "has_body=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=缺少更新说明::${url} 取不到，Release 正文回落为 CHANGELOG 链接"
+          fi
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
@@ -654,6 +688,8 @@ jobs:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: ${{ steps.brand.outputs.product }} ${{ steps.tag.outputs.tag }}
           draft: false
-          generate_release_notes: true
+          # 正文自己给：与实例内升级弹窗同源，不再让 GitHub 自动生成 "What's Changed"
+          body_path: /tmp/release-body.md
+          generate_release_notes: false
           # 目录里的三件产物全部上传；文件名由各 job 从 branding.json 决定
           files: artifacts/*
