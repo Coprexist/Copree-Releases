@@ -91,8 +91,20 @@ def wait_event(controller: ServerController, timeout: float = 5.0):
 blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 blocker.bind(("127.0.0.1", 0))
-blocker.listen(1)
+blocker.listen(5)
 port = blocker.getsockname()[1]
+
+
+def _drain_blocker():
+    while True:
+        try:
+            conn, _ = blocker.accept()
+            conn.close()
+        except OSError:
+            return
+
+
+threading.Thread(target=_drain_blocker, daemon=True).start()
 c = ServerController(port=port)
 c.start()
 event = wait_event(c)
