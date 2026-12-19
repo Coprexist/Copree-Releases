@@ -105,6 +105,7 @@ probe = socket.socket()
 probe.bind(("127.0.0.1", 0))
 free_port = probe.getsockname()[1]
 probe.close()
+fail_once["value"] = True
 c = ServerController(port=free_port)
 with contextlib.redirect_stderr(io.StringIO()):
     c.start()

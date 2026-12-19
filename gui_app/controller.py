@@ -176,12 +176,11 @@ class ServerController:
 
     def _port_in_use(self) -> bool:
         """端口上是否已有监听服务。Windows 的 SO_REUSEADDR 允许重复绑定，先连一次确认。"""
-        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        probe.settimeout(0.3)
         try:
-            return probe.connect_ex(("127.0.0.1", self.port)) == 0
-        finally:
-            probe.close()
+            with socket.create_connection(("127.0.0.1", self.port), timeout=0.3):
+                return True
+        except OSError:
+            return False
 
     def _bind_socket(self) -> socket.socket:
         """在进入 uvicorn 前绑定端口，把绑定失败留在控制器里处理。"""
