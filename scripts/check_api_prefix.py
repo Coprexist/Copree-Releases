@@ -91,9 +91,9 @@ def main() -> int:
     check("/api 下的未知路径仍由 SPA 兜底（说明前缀已摘）",
           res.status_code == 200 and "SPA" in res.text, res.status_code)
 
-    # ④ 非 /api 的 SPA 路由不受影响
-    res = client.get("/dm/9")
-    check("非 /api 路径仍走 SPA", res.status_code == 200 and "SPA" in res.text, res.status_code)
+    # ④ 非 /api 的 SPA 路由不受影响：直接输 /chat/dm/<id> 也必须拿到首页 HTML
+    res = client.get("/chat/dm/1_2")
+    check("直接访问 /chat/dm/1_2 仍走 SPA", res.status_code == 200 and "SPA" in res.text, res.status_code)
 
     # ⑤ websocket 的 scope 也要摘前缀（BaseHTTPMiddleware 会漏掉这一类）
     try:

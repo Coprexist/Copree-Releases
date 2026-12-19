@@ -44,56 +44,77 @@ class Card(ctk.CTkFrame):
         self.configure(fg_color=theme.SURFACE, border_color=theme.BORDER)
 
 
-class PillSwitch(ctk.CTkFrame):
-    """胶囊式多选切换：精致的选中态 + 流畅的视觉反馈。"""
+class PillSwitch(ctk.CTkSegmentedButton):
+    """胶囊式多选切换。
+
+    基于 CustomTkinter 自带的 CTkSegmentedButton：每个分段按钮铺满轨道，由
+    background_corner_colors 把外侧角交还给父级底色。原先用 CTkFrame 包一排
+    CTkButton，子按钮的矩形画布会在外层圆角外露出方形底色。
+    """
 
     _BTN_WIDTH = 64
-    _BTN_HEIGHT = 28
+    _BTN_HEIGHT = 32
 
     def __init__(self, master, items: list[tuple[str, str]], command=None,
                  btn_width: int | None = None):
+        self._items = list(items)
+        self._value_to_label = {value: label for value, label in self._items}
+        self._value_by_label = {label: value for value, label in self._items}
+        # CTkSegmentedButton 自己占用 _command 字段，界面回调另存。
+        self._ui_command = command
+        btn_width = btn_width or self._BTN_WIDTH
         super().__init__(
             master,
-            fg_color=theme.ELEVATED,
-            border_color=theme.BORDER,
-            border_width=1,
+            values=[label for _, label in self._items],
+            command=self._on_select,
+            width=btn_width * len(self._items) + 12,
+            height=self._BTN_HEIGHT,
             corner_radius=theme.RADIUS_PILL,
+            border_width=2,
+            font=(theme.FONT_UI, 11),
+            fg_color=theme.ELEVATED,
+            selected_color=theme.PRIMARY,
+            selected_hover_color=theme.PRIMARY_HOVER,
+            unselected_color=theme.SURFACE,
+            unselected_hover_color=theme.BORDER,
+            text_color=theme.TEXT_SECONDARY,
+            text_color_disabled=theme.TEXT_MUTED,
         )
-        self._command = command
-        self._items = list(items)
-        self._value = self._items[0][0]
-        self._buttons: dict[str, ctk.CTkButton] = {}
-        btn_width = btn_width or self._BTN_WIDTH
+        self._value = self._items[0][0] if self._items else ""
+        if self._items:
+            self.set(self._value_to_label[self._value], from_variable_callback=True)
 
-        for i, (value, label) in enumerate(self._items):
-            btn = ctk.CTkButton(
-                self, text=label, width=btn_width, height=self._BTN_HEIGHT,
-                corner_radius=theme.RADIUS_PILL, font=(theme.FONT_UI, 11),
-                command=lambda v=value: self.set_value(v))
-            padx = (2, 1) if i == 0 else ((1, 2) if i == len(self._items) - 1 else (1, 1))
-            btn.pack(side="left", padx=padx, pady=2)
-            self._buttons[value] = btn
-
-        self.set_value(self._value, notify=False)
+    def _on_select(self, label: str) -> None:
+        value = self._value_by_label.get(label)
+        if value is None:
+            return
+        self._value = value
+        if self._ui_command is not None:
+            self._ui_command(value)
 
     def get_value(self) -> str:
         return self._value
 
     def set_value(self, value: str, notify: bool = True) -> None:
-        if value not in self._buttons:
+        label = self._value_to_label.get(value)
+        if label is None:
             return
         self._value = value
-        for v, btn in self._buttons.items():
-            if v == value:
-                btn.configure(
-                    fg_color=theme.PRIMARY, hover_color=theme.PRIMARY_HOVER,
-                    text_color="#ffffff", text_color_disabled="#ffffff")
-            else:
-                btn.configure(
-                    fg_color=theme.SURFACE, hover_color=theme.BORDER,
-                    text_color=theme.TEXT_SECONDARY, text_color_disabled=theme.TEXT_MUTED)
-        if notify and self._command is not None:
-            self._command(value)
+        if self.get() != label:
+            self.set(label, from_variable_callback=True)
+        if notify and self._ui_command is not None:
+            self._ui_command(value)
+
+    def retheme(self) -> None:
+        self.configure(
+            fg_color=theme.ELEVATED,
+            selected_color=theme.PRIMARY,
+            selected_hover_color=theme.PRIMARY_HOVER,
+            unselected_color=theme.SURFACE,
+            unselected_hover_color=theme.BORDER,
+            text_color=theme.TEXT_SECONDARY,
+            text_color_disabled=theme.TEXT_MUTED,
+        )
 
 
 class LogPanel(Card):

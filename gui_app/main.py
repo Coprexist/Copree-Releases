@@ -58,7 +58,11 @@ APP_ICON_STEM = _APP_ICON_SPEC.get("stem") or "coprexist-app"
 
 POLL_INTERVAL_MS = 250
 AUTO_START_DELAY_MS = 600
-CLOSE_GRACE_SECONDS = 3.0
+CLOSE_GRACE_SECONDS = 4.0
+
+# 失败后的反馈入口；启动或运行失败时输出到日志与状态提示。
+ISSUES_URL = "https://github.com/Coprexist/Copree/issues"
+QQ_GROUP = "1131642515"
 
 # 注册表自启动路径
 _AUTO_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -82,8 +86,11 @@ def _candidate_logo_paths() -> list[Path]:
     return candidates
 
 
-def _app_version() -> str:
-    """启动器上显示的版本：优先读打包时写进来的 version.txt，其次读源码里的 app_version。"""
+def _launcher_version() -> str:
+    """启动器版本：优先读打包时写进来的 version.txt，其次读主仓源码里的 app_version。
+
+    发布仓与主仓共用同一发布 tag，version.txt 就是本次启动器发布的版本号。
+    """
     import re
     if getattr(sys, 'frozen', False):
         candidates = [Path(sys._MEIPASS) / 'version.txt']
@@ -92,7 +99,7 @@ def _app_version() -> str:
         candidates = [root / 'version.txt', root / 'backend' / 'app' / 'config.py']
     for path in candidates:
         try:
-            text = path.read_text(encoding='utf-8') 
+            text = path.read_text(encoding='utf-8')
         except OSError:
             continue
         if path.suffix == '.txt':
@@ -103,6 +110,15 @@ def _app_version() -> str:
         if value:
             return value
     return 'dev'
+
+
+LAUNCHER_VERSION = _launcher_version()
+
+
+def _version_label() -> str:
+    if not LAUNCHER_VERSION or LAUNCHER_VERSION == 'dev':
+        return '开发版'
+    return f'v{LAUNCHER_VERSION}'
 
 
 def _get_exe_path() -> str:
@@ -208,7 +224,7 @@ class CopreeGUI:
         "failed": dict(
             status="启动失败", dot=theme.STATUS_FAILED,
             btn_text="重新启动", btn_fg=theme.PRIMARY, btn_hover=theme.PRIMARY_HOVER,
-            open_enabled=False, hint="请查看下方日志"),
+            open_enabled=False, hint="查看日志；可到 GitHub 提 issue 或进 QQ 群 1131642515"),
     }
 
     def __init__(self, auto_start: bool = True, start_minimized: bool = False):
@@ -220,9 +236,9 @@ class CopreeGUI:
         ctk.set_default_color_theme("green")
 
         self.root = ctk.CTk()
-        self.root.title(PRODUCT_LABEL)
+        self.root.title(f"{PRODUCT_LABEL} {_version_label()}")
         self.root.configure(fg_color=theme.CANVAS)
-        self.root.minsize(760, 560)
+        self.root.minsize(760, 600)
         self._center_window()
 
         self.controller = ServerController()
@@ -275,7 +291,7 @@ class CopreeGUI:
             font=(theme.FONT_UI, 22, "bold"), text_color=theme.TEXT_PRIMARY)]
         self._title_labels[-1].pack(anchor="w")
         self._subtitle_labels = [ctk.CTkLabel(
-            title_col, text="启动器", font=(theme.FONT_UI, 13),
+            title_col, text=f"启动器 {_version_label()}", font=(theme.FONT_UI, 13),
             text_color=theme.TEXT_MUTED)]
         self._subtitle_labels[-1].pack(anchor="w", pady=(2, 0))
 
@@ -357,25 +373,26 @@ class CopreeGUI:
             fg_color=theme.PRIMARY, hover_color=theme.PRIMARY_HOVER)
         self.start_stop_btn.pack()
 
-        # 日志面板
+        # 日志面板（先创建，页脚先占底部，日志区吃剩余高度）
         self.log_panel = LogPanel(self._home)
         self.log_switch = PillSwitch(
             self.log_panel.header_frame, items=[("简要", "简要"), ("详细", "详细")],
             command=self._on_log_mode, btn_width=56)
         self.log_panel.set_header_widget(self.log_switch)
-        self.log_panel.pack(fill="both", expand=True, padx=32, pady=(16, 12))
 
-        # 页脚
+        # 页脚：先于日志面板占住底部，默认窗口高度下保持可见
         footer = ctk.CTkFrame(self._home, fg_color="transparent")
-        footer.pack(fill="x", padx=32, pady=(0, 12))
+        footer.pack(side="bottom", fill="x", padx=32, pady=(0, 12))
         self.footer_left = ctk.CTkLabel(
-            footer, text=f"{PRODUCT} v{_app_version()}", font=(theme.FONT_UI, 11),
+            footer, text=f"{PRODUCT} {_version_label()}", font=(theme.FONT_UI, 11),
             text_color=theme.TEXT_MUTED)
         self.footer_left.pack(side="left")
         self.footer_right = ctk.CTkLabel(
             footer, text=f"localhost:{self._port}", font=(theme.FONT_MONO, 11),
             text_color=theme.TEXT_MUTED)
         self.footer_right.pack(side="right")
+
+        self.log_panel.pack(fill="both", expand=True, padx=32, pady=(16, 12))
 
     def _build_settings_page(self) -> None:
         # 用可滚动框架包裹设置内容
@@ -576,8 +593,9 @@ class CopreeGUI:
         text = self.log_panel.get_all_text()
         if not text:
             return
+        header = f"{PRODUCT_LABEL} {_version_label()}\n地址：http://127.0.0.1:{self._port}\n\n"
         self.root.clipboard_clear()
-        self.root.clipboard_append(text)
+        self.root.clipboard_append(header + text)
         self._copy_log_btn.configure(text="已复制")
         self.root.after(1500, lambda: self._copy_log_btn.configure(text="复制全部日志"))
 
@@ -680,7 +698,7 @@ class CopreeGUI:
     # ── 窗口基础设施 ──
 
     def _center_window(self) -> None:
-        w, h = 760, 560
+        w, h = 760, 640
         self.root.update_idletasks()
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x = max(0, (sw - w) // 2)
@@ -745,9 +763,12 @@ class CopreeGUI:
         self.action_hint.configure(text_color=theme.TEXT_MUTED)
         self.footer_left.configure(text_color=theme.TEXT_MUTED)
         self.footer_right.configure(text_color=theme.TEXT_MUTED)
+        self.log_switch.retheme()
         self.log_switch.set_value(self.log_switch.get_value(), notify=False)
         self.log_panel.retheme()
+        self.theme_picker.retheme()
         self.theme_picker.set_value(theme.active_name(), notify=False)
+        self.font_size_picker.retheme()
         self.font_size_picker.set_value(
             self._settings.get("log_font_size", str(theme.FONT_LOG_SIZE)), notify=False)
         self._apply_state(self._state)
@@ -789,10 +810,17 @@ class CopreeGUI:
             self.log_panel.append("服务已停止", key=True)
         elif event == EVENT_FAILED:
             self._apply_state("failed")
-            self.log_panel.append("启动失败", key=True)
+            self.log_panel.append(self.controller.failure_message or "启动失败", key=True)
+            self._append_feedback_hint()
         elif event == EVENT_CRASHED:
             self._apply_state("failed", status="异常退出")
-            self.log_panel.append("服务异常退出", key=True)
+            self.log_panel.append(self.controller.failure_message or "服务异常退出", key=True)
+            self._append_feedback_hint()
+
+    def _append_feedback_hint(self) -> None:
+        self.log_panel.append(f"遇到问题？可以到 GitHub 提交 issue：{ISSUES_URL}", key=True)
+        self.log_panel.append(
+            f"或加入 QQ 群 {QQ_GROUP} 反馈，并附上「复制全部日志」的内容。", key=True)
 
     # ── 交互动作 ──
 
@@ -811,6 +839,7 @@ class CopreeGUI:
             self.controller.state = STATE_STOPPED
             self.log_panel.append(f"启动失败：{exc}", key=True)
             self._apply_state("failed")
+            self._append_feedback_hint()
 
     def stop_server(self) -> None:
         self.log_panel.append("正在停止…", key=True)
@@ -830,10 +859,11 @@ class CopreeGUI:
         if self.controller.is_active():
             self.controller.stop()
             deadline = time.monotonic() + CLOSE_GRACE_SECONDS
-            while (time.monotonic() < deadline
-                   and self.controller.thread is not None
-                   and self.controller.thread.is_alive()):
+            while time.monotonic() < deadline:
+                if self.controller.state == STATE_STOPPED or self.controller.poll() == EVENT_STOPPED:
+                    break
                 time.sleep(0.05)
+        self.controller.shutdown()
         if self._tray_icon is not None:
             self._tray_icon.stop()
             self._tray_icon = None

@@ -184,6 +184,8 @@ jobs:
             exit "$status"
           fi
           python scripts/check_api_prefix.py
+          # 启动器守卫：事件循环复用、端口错误提示、分段控件实现
+          python scripts/check_launcher.py
           # 安装器守卫：BOM、品牌是否全走 brand.nsh、MUI 文案 define 的顺序、图标是否在
           python scripts/check_installer.py source
 
@@ -360,6 +362,8 @@ jobs:
           # 打包版独有的 /api 前缀中间件守卫：带 query 的请求必须命中真实路由，
           # 不能掉进 SPA 兜底（见 api_prefix.py 的模块说明）
           python scripts/check_api_prefix.py
+          # 启动器守卫：事件循环复用、端口错误提示、分段控件实现
+          python scripts/check_launcher.py
 
       - name: Read branding
         id: brand
@@ -517,6 +521,8 @@ jobs:
           # 打包版独有的 /api 前缀中间件守卫：带 query 的请求必须命中真实路由，
           # 不能掉进 SPA 兜底（见 api_prefix.py 的模块说明）
           python scripts/check_api_prefix.py
+          # 启动器守卫：事件循环复用、端口错误提示、分段控件实现
+          python scripts/check_launcher.py
 
       - name: Read branding
         id: brand

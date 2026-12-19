@@ -4,18 +4,27 @@
 与界面解耦：只负责 启动 / 停止 / 健康轮询 / 日志泵，
 通过 `poll()` 返回状态迁移事件，由主窗口驱动 UI 刷新。
 
+后端运行在一条常驻事件循环线程里：启动失败或停止后重试仍复用同一条循环，
+模块导入时创建的 asyncio.Queue / Event 不会因为换了循环而报
+"bound to a different event loop"。启动时由控制器先绑定端口，失败时给出
+可执行的错误说明（被占用 / 被系统保留），不再让 uvicorn 直接退出线程。
+
 健康检查在后台线程执行，避免阻塞 tkinter 主线程导致界面卡顿。
 """
 from __future__ import annotations
 
+import asyncio
+import socket
+import sys
 import threading
 import time
+import traceback
 import urllib.request
 
 from . import logging_utils
 
 # 注意：server_core 在导入时会加载整个后端（FastAPI 应用），
-# 因此改为在启动线程内延迟导入，保证启动器窗口能立刻出现。
+# 因此改为在启动协程内延迟导入，保证启动器窗口能立刻出现。
 
 # ── 服务状态 ──
 STATE_STOPPED = "stopped"      # 已停止
@@ -32,6 +41,21 @@ EVENT_CRASHED = "crashed"              # 运行中异常退出
 _ACTIVE_STATES = (STATE_STARTING, STATE_RUNNING, STATE_STOPPING)
 
 
+def _port_error_message(port: int, exc: OSError) -> str:
+    """把绑定失败翻译成用户可执行的说明。"""
+    code = getattr(exc, "winerror", None) or exc.errno
+    text = str(exc)
+    lowered = text.lower()
+    if code in (48, 98, 10048) or "address already in use" in lowered or "通常每个套接字地址" in text:
+        return f"启动失败：端口 {port} 已被占用。请关闭占用该端口的程序，或在「设置」中更换端口。"
+    if code in (13, 10013) or "permission" in lowered or "访问权限" in text or "访问套接字" in text:
+        return (
+            f"启动失败：端口 {port} 被系统保留或禁止访问。"
+            "请在「设置」中更换端口，例如 5228 或 18000。"
+        )
+    return f"启动失败：无法监听 127.0.0.1:{port}（{text}）。请在「设置」中更换端口。"
+
+
 class ServerController:
     """服务状态机：stopped → starting → running → stopping → stopped。"""
 
@@ -42,11 +66,18 @@ class ServerController:
         self.port = port
         # 复用别的实例已经起好的服务（第二个启动器 / 上次没退干净）
         self.external = False
+        # 最近一次启动失败的用户可读说明；成功启动时清空。
+        self.failure_message = ""
 
         self._health_ok = False
         self._health_lock = threading.Lock()
         self._health_checker: threading.Thread | None = None
         self._start_time = 0.0
+        self._start_seq = 0
+
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._loop_ready = threading.Event()
+        self._serve_future: asyncio.Future | None = None
 
     # ── 状态查询 ──
 
@@ -56,14 +87,59 @@ class ServerController:
     def is_running(self) -> bool:
         return self.state == STATE_RUNNING
 
+    # ── 常驻事件循环 ──
+
+    def _ensure_loop(self) -> bool:
+        """确保后端事件循环线程在跑；返回循环是否可用。"""
+        if self.thread is not None and self.thread.is_alive() and self._loop is not None:
+            return True
+        self._loop_ready.clear()
+        self._loop = None
+        self.thread = threading.Thread(
+            target=self._loop_thread, daemon=True, name="copree-backend-loop")
+        self.thread.start()
+        if not self._loop_ready.wait(5.0):
+            return False
+        return self._loop is not None
+
+    def _loop_thread(self) -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        self._loop = loop
+        self._loop_ready.set()
+        try:
+            loop.run_forever()
+        finally:
+            try:
+                tasks = [task for task in asyncio.all_tasks(loop) if not task.done()]
+                for task in tasks:
+                    task.cancel()
+                if tasks:
+                    loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+            except Exception:
+                pass
+            try:
+                loop.close()
+            finally:
+                self._loop = None
+
+    def shutdown(self) -> None:
+        """应用退出时停掉事件循环线程。"""
+        loop = self._loop
+        if loop is not None and loop.is_running():
+            loop.call_soon_threadsafe(loop.stop)
+        if self.thread is not None and self.thread is not threading.current_thread():
+            self.thread.join(timeout=2.0)
+        self.thread = None
+
     # ── 启动 / 停止 ──
 
     def start(self) -> None:
         """启动后端服务（幂等：已在运行则忽略）。
 
-        后端导入较重（FastAPI 应用），放入工作线程执行，
+        后端导入较重（FastAPI 应用），放入常驻事件循环执行，
         主线程（界面）立即返回，窗口不会卡在"启动中"。
-        健康检查也在独立后台线程执行，不阻塞 tkinter 主循环。
+        健康检查在独立后台线程执行，不阻塞 tkinter 主循环。
         """
         if self.state in _ACTIVE_STATES:
             return
@@ -72,65 +148,116 @@ class ServerController:
         if self._probe_health(0.6):
             self.external = True
             self.state = STATE_RUNNING
+            self.failure_message = ""
             return
         self.state = STATE_STARTING
+        self.external = False
+        self.failure_message = ""
         self._health_ok = False
         self._start_time = time.monotonic()
+        self._start_seq += 1
+        seq = self._start_seq
         self._health_checker = None
+        self._serve_future = None
 
         logging_utils.setup_logging()
-        self.thread = threading.Thread(target=self._run_server, daemon=True)
-        self.thread.start()
+        if not self._ensure_loop() or self._loop is None:
+            self.state = STATE_STOPPED
+            self.failure_message = "后台事件循环未能启动。请重新打开启动器后再试。"
+            raise RuntimeError(self.failure_message)
+        loop = self._loop
+        self._serve_future = asyncio.run_coroutine_threadsafe(self._serve_session(), loop)
 
         # 启动后台健康探测线程，避免同步阻塞主线程
         self._health_checker = threading.Thread(
-            target=self._health_probe_loop, daemon=True)
+            target=self._health_probe_loop, args=(seq,), daemon=True)
         self._health_checker.start()
 
-    def _run_server(self) -> None:
-        """工作线程：延迟导入后端并运行服务；异常时线程退出由 poll() 判定失败。"""
+    def _bind_socket(self) -> socket.socket:
+        """在进入 uvicorn 前绑定端口，把绑定失败留在控制器里处理。"""
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            from server_core import create_server
-            # 后端导入时会执行自己的 dictConfig 日志配置，清掉 GUI 的队列处理器；
-            # 这里补挂回去（与后端的文件/控制台处理器共存），保证日志进面板。
-            logging_utils.attach_queue_handler()
-            server = create_server(port=self.port, log_level="info", log_config=None)
-            self.server = server
-            # 导入期间用户已要求停止 → 启动后立即退出
-            if self.state != STATE_STARTING:
-                server.should_exit = True
-            server.run()
-        except Exception:
-            # 把真实报错送进日志队列（界面可见）+ 标准错误（打包调试可见），
-            # 避免"启动失败"却看不到原因的尴尬。
-            import sys as _sys
-            import traceback as _traceback
-            tb = _traceback.format_exc()
-            for line in tb.splitlines():
-                logging_utils.log_queue.put(line)
-            if _sys.stderr is not None:
-                _sys.stderr.write("\n".join(tb.splitlines()) + "\n")
-                _sys.stderr.flush()
+            sock.bind(("127.0.0.1", self.port))
+        except OSError:
+            sock.close()
+            raise
+        return sock
+
+    async def _serve_session(self) -> None:
+        """在常驻事件循环里跑一次后端服务；结束（停止或失败）后返回。"""
+        try:
+            sock = self._bind_socket()
+        except OSError as exc:
+            self.failure_message = _port_error_message(self.port, exc)
+            logging_utils.log_queue.put(self.failure_message)
             return
 
-    def _health_probe_loop(self) -> None:
-        """后台健康探测线程：每秒尝试一次 HTTP 健康检查，直到成功或服务线程退出。
+        try:
+            from server_core import create_server
+        except BaseException:
+            try:
+                sock.close()
+            except OSError:
+                pass
+            self._log_exception()
+            self.failure_message = "启动失败：后端模块加载失败，详见下方日志。"
+            return
+
+        # 后端导入时会执行自己的 dictConfig 日志配置，清掉 GUI 的队列处理器；
+        # 这里补挂回去（与后端的文件/控制台处理器共存），保证日志进面板。
+        logging_utils.attach_queue_handler()
+
+        try:
+            server = create_server(port=self.port, log_level="info", log_config=None)
+            self.server = server
+            # 导入或绑定期间用户已要求停止 → 启动后立即退出
+            if self.state != STATE_STARTING:
+                server.should_exit = True
+            await server.serve(sockets=[sock])
+        except BaseException:
+            self._log_exception()
+            if not self.failure_message:
+                self.failure_message = "启动失败：后端异常退出，详见下方日志。"
+        finally:
+            self.server = None
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    def _log_exception(self) -> None:
+        """把异常堆栈送进日志队列（界面可见）与标准错误（打包调试可见）。"""
+        tb = traceback.format_exc()
+        for line in tb.splitlines():
+            logging_utils.log_queue.put(line)
+        if sys.stderr is not None:
+            try:
+                sys.stderr.write(tb + "\n")
+                sys.stderr.flush()
+            except Exception:
+                pass
+
+    def _health_probe_loop(self, seq: int) -> None:
+        """后台健康探测线程：每秒尝试一次 HTTP 健康检查，直到成功或服务结束。
 
         结果通过 self._health_ok（线程安全标志）通知 poll()，主线程零阻塞。
         """
         while True:
             time.sleep(0.5)  # 首次 0.5s 后开始探测
 
-            # 已不在启动态（用户取消 / 启动失败 / 已运行）→ 退出
-            if self.state != STATE_STARTING:
+            # 已不在启动态（用户取消 / 启动失败 / 已运行 / 已重新启动）→ 退出
+            if self.state != STATE_STARTING or self._start_seq != seq:
                 return
 
-            # 服务线程已退出且还没标记失败 → poll() 会处理
-            if self.thread is not None and not self.thread.is_alive():
+            # 本次服务的协程已结束 → poll() 会处理失败
+            future = self._serve_future
+            if future is None or future.done():
                 return
 
             try:
-                urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=2)
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=2):
+                    pass
                 # 探测成功 → 标记健康，poll() 下次轮询会消费
                 with self._health_lock:
                     self._health_ok = True
@@ -142,8 +269,8 @@ class ServerController:
     def _probe_health(self, timeout: float) -> bool:
         """同步探一下端口上是不是已经有后端在跑（只在启动前调用，最多几百毫秒）。"""
         try:
-            urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=timeout)
-            return True
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=timeout):
+                return True
         except Exception:
             return False
 
@@ -157,10 +284,15 @@ class ServerController:
             self.state = STATE_STOPPED
             return
         self.state = STATE_STOPPING
-        if self.server is not None:
-            self.server.should_exit = True
+        server = self.server
+        if server is not None:
+            server.should_exit = True
 
     # ── 周期推进（由界面定时调用）──
+
+    def _session_done(self) -> bool:
+        future = self._serve_future
+        return future is None or future.done()
 
     def poll(self) -> str | None:
         """
@@ -175,21 +307,23 @@ class ServerController:
                 if self._health_ok:
                     self.state = STATE_RUNNING
                     return EVENT_STARTED
-            # 后台线程退出且未成功 → 启动失败
-            if self.thread is not None and not self.thread.is_alive():
+            # 服务协程已结束且未成功 → 启动失败
+            if self._session_done():
                 self.state = STATE_STOPPED
                 return EVENT_FAILED
             return None
 
         if self.state == STATE_RUNNING:
-            # 运行中线程意外退出 → 服务崩溃
-            if self.thread is not None and not self.thread.is_alive():
+            # 外部附着的服务不由我们监控；运行中协程结束 → 服务崩溃
+            if self.external:
+                return None
+            if self._session_done():
                 self.state = STATE_STOPPED
                 return EVENT_CRASHED
             return None
 
         if self.state == STATE_STOPPING:
-            if self.thread is not None and not self.thread.is_alive():
+            if self._session_done():
                 self.state = STATE_STOPPED
                 return EVENT_STOPPED
             return None

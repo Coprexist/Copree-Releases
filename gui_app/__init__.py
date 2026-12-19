@@ -8,7 +8,15 @@ Copree 桌面启动器 GUI 包
 - main         主窗口（CopreeGUI）
 
 对外公开入口保持 `from gui import CopreeGUI` 兼容不变。
+`CopreeGUI` 延迟导入：只测控制器时不必加载 customtkinter / tkinter。
 """
-from .main import CopreeGUI
+from __future__ import annotations
 
 __all__ = ["CopreeGUI"]
+
+
+def __getattr__(name: str):
+    if name == "CopreeGUI":
+        from .main import CopreeGUI
+        return CopreeGUI
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

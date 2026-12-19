@@ -113,8 +113,8 @@ a = Analysis(
     noarchive=False,
 )
 
-# 版本号由 CI 生成（build.yml 的 Launcher version 步骤）；本地打包没有就跳过，
-# 启动器会回落到 config.py 里的 app_version。
+# 版本号由 CI 生成（scripts/stage.sh 与 build.yml 的 Launcher version 步骤写入
+# source/version.txt）；本地打包没有就跳过，启动器会回落到 config.py 里的 app_version。
 import pathlib as _pathlib
 if _pathlib.Path('version.txt').exists():
     # datas TOC 是三段 (dest, src, typecode)：写成两段会在 COLLECT 阶段

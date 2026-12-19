@@ -77,6 +77,9 @@ if [ -n "${TAG:-}" ]; then
     exit 1
   fi
   echo "version ok: ${source_version}"
+  # 三平台产物都带 version.txt：frozen 后启动器从 _MEIPASS/version.txt 取版本。
+  # Windows 的安装器另外需要 version.nsh，由 build.yml 的 Launcher version 步骤生成。
+  echo "${tag_version}" > "$dest/version.txt"
 fi
 
 # 只检查模块能否解析，不真的 import：GUI 依赖 tkinter，构建机上未必装了
