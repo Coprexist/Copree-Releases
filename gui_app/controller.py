@@ -49,6 +49,7 @@ def _port_error_message(port: int, exc: OSError) -> str:
     lowered = text.lower()
     if code in (48, 98, 10048) or "address already in use" in lowered or "通常每个套接字地址" in text:
         return f"启动失败：端口 {port} 已被占用。请关闭占用该端口的程序，或在「设置」中更换端口。"
+    # Windows 上端口被占用与被系统保留都返回 WSAEACCES（10013），两种情况共用一条说明。
     if code in (13, 10013) or "permission" in lowered or "访问权限" in text or "访问套接字" in text:
         return (
             f"启动失败：端口 {port} 已被占用，或被系统保留/禁止访问。"
@@ -174,19 +175,11 @@ class ServerController:
             target=self._health_probe_loop, args=(seq,), daemon=True)
         self._health_checker.start()
 
-    def _port_in_use(self) -> bool:
-        """端口上是否已有监听服务。Windows 的 SO_REUSEADDR 允许重复绑定，先连一次确认。"""
-        try:
-            with socket.create_connection(("127.0.0.1", self.port), timeout=0.3):
-                return True
-        except OSError:
-            return False
-
     def _bind_socket(self) -> socket.socket:
         """在进入 uvicorn 前绑定端口，把绑定失败留在控制器里处理。
 
-        Windows 不设置 SO_REUSEADDR：它允许两个监听套接字绑同一端口；默认行为
-        在端口被占用时直接失败，TIME_WAIT 下的连接也不妨碍重启。POSIX 保留
+        Windows 不设置 SO_REUSEADDR：它允许两个监听套接字绑同一端口；默认行为在端口
+        被占用或被系统保留时直接失败，TIME_WAIT 下的连接不妨碍重启。POSIX 保留
         SO_REUSEADDR 以避免 TIME_WAIT 误报；活跃监听仍会让 bind 失败。
         """
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -196,10 +189,6 @@ class ServerController:
             sock.bind(("127.0.0.1", self.port))
         except OSError:
             sock.close()
-            # Windows 上被占用的端口以 WSAEACCES 报出，和系统保留端口同一个错误码；
-            # 能连上说明确实有服务在监听，改按「已占用」报告。
-            if os.name == "nt" and self._port_in_use():
-                raise OSError(10048, "address already in use") from None
             raise
         return sock
 

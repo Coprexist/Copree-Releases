@@ -43,6 +43,8 @@ msg = _port_error_message(8000, OSError(10048, "address already in use"))
 check("端口占用给出更换端口提示", "已被占用" in msg and "设置" in msg, msg)
 msg = _port_error_message(8000, PermissionError(13, "access denied"))
 check("端口保留 / 权限错误给出更换端口示例", "系统保留" in msg and "5228" in msg, msg)
+msg = _port_error_message(8000, PermissionError(10013, "access denied"))
+check("WSAEACCES 同时说明占用与保留", "已被占用" in msg and "系统保留" in msg and "5228" in msg, msg)
 msg = _port_error_message(8000, OSError(9999, "other failure"))
 check("未知绑定错误保留原始原因", "无法监听 127.0.0.1:8000" in msg and "other failure" in msg, msg)
 
