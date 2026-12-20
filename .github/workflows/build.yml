@@ -249,7 +249,7 @@ jobs:
           # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
           # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
           if ! find dist -maxdepth 6 \( -name python3 -o -name python.exe \) | grep -q .; then
-            echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与 spec 的 datas）" >&2
+            echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与运行时注入）" >&2
             find dist -maxdepth 3 -type d | head -20 >&2
             exit 1
           fi
@@ -260,6 +260,9 @@ jobs:
               exit 1
             fi
           done
+          # Tcl/Tk 与随包运行时的版本守卫：runtime 的二进制若被 PyInstaller 分析，会把 3.12 的
+          # tcl86t.dll 写进根目录，_tkinter 与 _tcl_data 的版本不一致，启动器起不来。
+          python "$GITHUB_WORKSPACE/scripts/check_bundle.py" dist/Copree
           # 平台文档：read_manual 找 docs/guides/用户手册.md。spec 把 guides 放进 _MEIPASS，
           # 这里再往可执行文件旁放一份——安装包按 dist/Copree 整目录打包，文档随之落地。
           mkdir -p dist/Copree/docs
@@ -441,7 +444,7 @@ jobs:
           # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
           # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
           if ! find dist -maxdepth 6 \( -name python3 -o -name python.exe \) | grep -q .; then
-            echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与 spec 的 datas）" >&2
+            echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与运行时注入）" >&2
             find dist -maxdepth 3 -type d | head -20 >&2
             exit 1
           fi
@@ -583,7 +586,7 @@ jobs:
           # 随包解释器是 run_script 的前提。它曾在三个平台的产物里集体缺席，而构建一路全绿——
           # 发出去才由用户发现。这条断言把「构建期发现」与「用户机器上发现」分开。
           if ! find dist -maxdepth 6 \( -name python3 -o -name python.exe \) | grep -q .; then
-            echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与 spec 的 datas）" >&2
+            echo "dist 里没有随包解释器：runtime/python 没进产物（检查 fetch 与运行时注入）" >&2
             find dist -maxdepth 3 -type d | head -20 >&2
             exit 1
           fi
@@ -594,6 +597,9 @@ jobs:
               exit 1
             fi
           done
+          # Tcl/Tk 与随包运行时的版本守卫：runtime 的二进制若被 PyInstaller 分析，会把 3.12 的
+          # tcl86t.dll 写进根目录，_tkinter 与 _tcl_data 的版本不一致，启动器起不来。
+          python "$GITHUB_WORKSPACE/scripts/check_bundle.py" dist/Copree
           echo "bundle ok: customtkinter + PIL 已打包"
 
       - name: Create tar.gz

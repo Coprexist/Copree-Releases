@@ -28,14 +28,14 @@ else:
 # 随包 Python 运行时：由主仓 scripts/python_runtime.py fetch 产出（CI 在 PyInstaller 之前跑）。
 # 桌面端 frozen 之后 sys.executable 指向产品本身，脚本沙箱的 run_script 另需要一份真解释器。
 # 目录不存在就跳过——这种情况产物里没有 run_script，但不至于让打包失败（本地打包不跑 fetch）。
-_RUNTIME_DATAS = []
+#
+# 这个目录不能作为 datas 交给 PyInstaller：目录里有 Python 3.12、_tkinter、tcl86t.dll 等
+# 二进制，PyInstaller 会把 datas 中的二进制重新归类并做依赖分析，把运行时版本的 Tcl/Tk 与
+# 打包解释器的同名库一起写进 _MEIPASS 根目录。根目录的 _tkinter 由打包解释器加载，Tcl 数据
+# _tcl_data 也来自打包解释器；运行时 Tcl 覆盖同名库后，启动器在 ctk.CTk() 处报 Tcl 版本冲突。
+# 因此 Windows 与 Linux 都在 PyInstaller 完成后把目录原样复制到 _MEIPASS/python。
+# macOS 的产物是 .app，注入点为 Contents/Frameworks/python，由 workflow 在 PyInstaller 之后复制。
 _runtime_dir = Path('runtime/python')
-# macOS 例外：这个目录里的符号链接经 PyInstaller 的 COLLECT 处理后，会把
-# _internal/python/bin 误建成文件（NotADirectoryError: Not a directory），解引用也
-# 没能绕开。mac 的产物形态是 .app，注入点也不一样，所以那一侧改成 PyInstaller 之后
-# 由 workflow 直接复制进 Contents/Frameworks/python（与 _MEIPASS/python 同构）。
-if _runtime_dir.is_dir() and sys.platform != 'darwin':
-    _RUNTIME_DATAS.append((_runtime_dir.as_posix(), 'python'))
 
 a = Analysis(
     ['run_packaged.py'],
@@ -48,7 +48,7 @@ a = Analysis(
         # 平台文档：read_manual 工具（AI 查用户手册/创建 AI 参考/世界技能参考）从
         # _MEIPASS/docs/guides 读。只带 guides（256K），整份 docs 有 13M 的截图。
         ('docs/guides', 'docs/guides'),
-    ] + _RUNTIME_DATAS + collect_data_files('customtkinter')
+    ] + collect_data_files('customtkinter')
       # tzdata 只有数据文件没有模块逻辑：Windows 上没有系统时区库，
       # zoneinfo 全靠它，漏了就是 ZoneInfoNotFoundError（私信触发回复时直接崩）
       + collect_data_files('tzdata'),
@@ -169,3 +169,14 @@ if sys.platform == 'darwin':
             'LSMinimumSystemVersion': '11.0',
         },
     )
+
+# 随包 Python 运行时在 PyInstaller 完成后原样注入，不经过 Analysis 与 COLLECT：目录里的
+# 二进制一旦被分析，就会与打包解释器的 Python、_tkinter、Tcl/Tk 发生同名覆盖（说明见文件
+# 上方 _runtime_dir）。落点 _internal/python 与 macOS 的 Contents/Frameworks/python 同构。
+if sys.platform != 'darwin' and _runtime_dir.is_dir():
+    import shutil
+
+    dist_runtime = Path(DISTPATH) / _BRAND_NAME / '_internal' / 'python'
+    if dist_runtime.exists():
+        raise SystemExit(f'随包 Python 运行时目标已存在，拒绝覆盖：{dist_runtime}')
+    shutil.copytree(_runtime_dir, dist_runtime)
