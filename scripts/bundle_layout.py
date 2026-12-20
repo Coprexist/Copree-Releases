@@ -6,6 +6,7 @@ macOS 的产物是 dist/<产品>.app，运行期内容在 Contents/Frameworks。
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 
@@ -22,3 +23,15 @@ def meipass_dir(bundle: Path) -> Path:
     raise ValueError(
         f"无法定位 _MEIPASS：{bundle} 下没有 _internal、Contents/Frameworks 或 _tcl_data"
     )
+
+
+def runtime_dir(meipass: Path) -> Path:
+    """随包 Python 运行时的注入目录。
+
+    Windows 与 Linux 为 _MEIPASS/python。macOS 的 _MEIPASS/python 是 PyInstaller
+    bootloader 加载 Python 共享库的路径，不能占用；运行时改放 Contents/MacOS/python，
+    与 _MEIPASS/python 一样可由脚本沙箱的随包解释器候选路径找到。
+    """
+    if sys.platform == "darwin":
+        return meipass.parent / "MacOS" / "python"
+    return meipass / "python"

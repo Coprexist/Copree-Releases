@@ -5,7 +5,8 @@ runtime/python 带有 python312.dll、_tkinter.pyd、tcl86t.dll 等二进制。�
 datas 交给 PyInstaller 时，PyInstaller 会重新归类这些文件并做依赖分析，把运行时版本的
 Tcl/Tk 与打包解释器的同名库写进 _MEIPASS 根目录。根目录的 _tkinter 由打包解释器加载，
 _tcl_data 也来自打包解释器；运行时库覆盖同名文件后，启动器会在 ctk.CTk() 处报 Tcl
-版本冲突。因此本脚本在 PyInstaller 完成后把目录原样复制到 _MEIPASS/python，三平台共用。
+版本冲突。因此本脚本在 PyInstaller 完成后把目录原样复制到 _MEIPASS/python（macOS 为
+Contents/MacOS/python，避开 bootloader 加载 Python 共享库的 _MEIPASS/python），三平台共用。
 
 用法：python scripts/inject_runtime.py --runtime runtime/python --bundle dist/Copree
   macOS: --bundle dist/Copree.app
@@ -18,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from bundle_layout import meipass_dir
+from bundle_layout import meipass_dir, runtime_dir
 
 _LAUNCHER_CANDIDATES = ("python.exe", "bin/python3", "bin/python")
 
@@ -77,14 +78,14 @@ def main(argv: list[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    target = meipass / "python"
+    target = runtime_dir(meipass)
     if target.exists() or target.is_symlink():
-        # macOS 的 BUNDLE 可能已放置 python 目录；产物只需要注入的这一份运行时。
         print(f"replacing existing runtime target: {target}", file=sys.stderr)
         if target.is_dir() and not target.is_symlink():
             shutil.rmtree(target)
         else:
             target.unlink()
+    target.parent.mkdir(parents=True, exist_ok=True)
 
     shutil.copytree(runtime_root, target)
     print(f"runtime injected: {target}")

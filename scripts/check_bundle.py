@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from bundle_layout import meipass_dir
+from bundle_layout import meipass_dir, runtime_dir
 
 _SMOKE_SCRIPT = """\
 import importlib.machinery
@@ -78,7 +78,7 @@ def _read_tcl_requirement(init_tcl: Path) -> str:
 
 
 def _check_runtime(meipass: Path) -> None:
-    runtime_root = meipass / "python"
+    runtime_root = runtime_dir(meipass)
     if not runtime_root.is_dir():
         _fail(f"缺少随包 Python 运行时：{runtime_root}")
     if not any((runtime_root / name).is_file() for name in _LAUNCHER_CANDIDATES):

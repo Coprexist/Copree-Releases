@@ -29,18 +29,20 @@ else:
 # 文件中打包。目录里的二进制（python312.dll、_tkinter.pyd、tcl86t.dll 等）交给 PyInstaller
 # 后会被重新归类并做依赖分析，运行时版本的 Tcl/Tk 会覆盖 _MEIPASS 根目录里打包解释器的同名库，
 # 启动器在 ctk.CTk() 处报 Tcl 版本冲突。三平台统一在 PyInstaller 完成后由
-# scripts/inject_runtime.py 注入到 _MEIPASS/python。
+# scripts/inject_runtime.py 注入到 _MEIPASS/python（macOS 为 Contents/MacOS/python）。
 
 # 后端以数据目录 app 进入产物；PyInstaller 必须同时分析 app 下的全部模块，才能把后端
 # 运行期使用的标准库与第三方依赖（wave、email.mime、lxml、PyMuPDF 等）收进 PYZ。
 # 只复制 backend/app 而不分析时，依赖只能靠启动器的导入图与手写 hiddenimports，漏一个
 # 模块就会在请求路径上抛 ModuleNotFoundError。backend 加入 pathex 后，把 app 下的每个
-# 模块列入 hiddenimports；资源文件仍由 datas 提供。
+# 模块列入 hiddenimports；资源文件仍由 datas 提供。app/_vendor 下的库（如 qrcode）按顶层
+# 包名导入，目录加入 pathex，资源文件仍随 app 数据目录复制。
 _BACKEND_ROOT = Path('backend')
+_BACKEND_VENDOR = _BACKEND_ROOT / 'app' / '_vendor'
 _BACKEND_MODULES: list[str] = []
 if (_BACKEND_ROOT / 'app').is_dir():
     for _path in sorted((_BACKEND_ROOT / 'app').rglob('*.py')):
-        if '__pycache__' in _path.parts:
+        if '__pycache__' in _path.parts or '_vendor' in _path.parts:
             continue
         _parts = list(_path.relative_to(_BACKEND_ROOT).with_suffix('').parts)
         if _parts and _parts[-1] == '__init__':
@@ -48,9 +50,15 @@ if (_BACKEND_ROOT / 'app').is_dir():
         if _parts:
             _BACKEND_MODULES.append('.'.join(_parts))
 
+_PATHEX: list[str] = []
+if (_BACKEND_ROOT / 'app').is_dir():
+    _PATHEX.append(str(_BACKEND_ROOT.resolve()))
+if _BACKEND_VENDOR.is_dir():
+    _PATHEX.append(str(_BACKEND_VENDOR.resolve()))
+
 a = Analysis(
     ['run_packaged.py'],
-    pathex=[str(_BACKEND_ROOT.resolve())] if (_BACKEND_ROOT / 'app').is_dir() else [],
+    pathex=_PATHEX,
     binaries=[],
     datas=[
         ('backend/app', 'app'),
@@ -90,6 +98,8 @@ a = Analysis(
         'gui',
         'gui_app',
         'backend_smoke',
+        # app/_vendor 下以顶层包名导入的二维码库（qr.py 按需把 _vendor 加进 sys.path）
+        'qrcode',
         'customtkinter',
         # tzdata 只有数据文件没有模块逻辑，静态分析看不见；Windows 上没有系统时区库
         'tzdata',

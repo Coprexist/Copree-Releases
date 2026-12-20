@@ -25,7 +25,7 @@ def _app_dir() -> Path:
 def _module_names(app_dir: Path) -> list[str]:
     names: list[str] = []
     for path in sorted(app_dir.rglob("*.py")):
-        if "__pycache__" in path.parts:
+        if "__pycache__" in path.parts or "_vendor" in path.parts:
             continue
         parts = list(path.relative_to(app_dir).with_suffix("").parts)
         if parts and parts[-1] == "__init__":
@@ -74,6 +74,12 @@ def run(report_path: Path | None = None) -> int:
             failures.append(("auth_scheme_of", f"返回了意外值 {scheme!r}"))
         else:
             lines.append("auth_scheme_of: ok (api-key)")
+        from app.utils.pure.qr import png_b64
+
+        if not png_b64("https://coprexist.com"):
+            failures.append(("qr.png_b64", "没有生成二维码 PNG"))
+        else:
+            lines.append("qr.png_b64: ok")
 
         modules = _module_names(app_dir)
         if not modules:
