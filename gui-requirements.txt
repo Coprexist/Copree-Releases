@@ -1,4 +1,8 @@
-customtkinter>=5.2.0
-pystray>=0.19.0
-Pillow>=10.0.0
-pyinstaller>=6.0.0
+# 精确锁定到已验证组合：本地界面验收使用 customtkinter 5.2.2，CI 与发布包装同一个版本。
+# 升级任一直接依赖或 pyinstaller-hooks-contrib 后，重新跑本地界面检查与三平台构建。
+customtkinter==5.2.2
+darkdetect==0.8.0
+pystray==0.19.5
+Pillow==11.1.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11

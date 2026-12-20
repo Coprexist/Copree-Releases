@@ -38,6 +38,13 @@ in three ways, all converging on one `detect` job:
 The scheduled path exists because a dispatch token can expire silently: the tag is pushed, the
 build is never requested, and nothing reports an error.
 
+The launcher spec, GUI source and packaging scripts are maintained in this repository;
+`scripts/stage.sh` copies them over the main repository checkout before packaging. The bundled
+Python runtime is copied into the built application after PyInstaller by
+`scripts/inject_runtime.py`, then `scripts/check_bundle.py` initializes Tcl from the packaged
+`_tkinter` and `_tcl_data` to verify their versions match. `gui-requirements.txt` pins the
+launcher dependency set; a change there requires rebuilding all three platforms.
+
 ## Changelog
 
 ### v0.4.0 (2026-08-24)
