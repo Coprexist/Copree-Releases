@@ -78,9 +78,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     target = meipass / "python"
-    if target.exists():
-        print(f"目标已存在，拒绝覆盖：{target}", file=sys.stderr)
-        return 1
+    if target.exists() or target.is_symlink():
+        # macOS 的 BUNDLE 可能已放置 python 目录；产物只需要注入的这一份运行时。
+        print(f"replacing existing runtime target: {target}", file=sys.stderr)
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
 
     shutil.copytree(runtime_root, target)
     print(f"runtime injected: {target}")

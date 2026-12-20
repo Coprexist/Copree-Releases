@@ -267,6 +267,10 @@ jobs:
           # 打包校验：用产物内的 _tkinter 与 _tcl_data 实际初始化 Tcl，并确认运行时的
           # Python 库没有混入根目录。
           python "$GITHUB_WORKSPACE/scripts/check_bundle.py" dist/Copree
+          # 冻结后端冒烟：用产物自身导入 server_core 与全部后端模块，覆盖登录等请求路径上的
+          # 延迟导入（wave、email.mime、文档解析库）。
+          dist/Copree/Copree.exe --backend-smoke --report backend-smoke.log
+          cat backend-smoke.log
           # 平台文档：read_manual 找 docs/guides/用户手册.md。spec 把 guides 放进 _MEIPASS，
           # 这里再往可执行文件旁放一份——安装包按 dist/Copree 整目录打包，文档随之落地。
           mkdir -p dist/Copree/docs
@@ -449,6 +453,10 @@ jobs:
           # 打包校验：用产物内的 _tkinter 与 _tcl_data 实际初始化 Tcl，并确认运行时的
           # Python 库没有混入根目录。
           python "$GITHUB_WORKSPACE/scripts/check_bundle.py" "dist/${{ steps.brand.outputs.product }}.app"
+          # 冻结后端冒烟：用产物自身导入 server_core 与全部后端模块，覆盖登录等请求路径上的
+          # 延迟导入（wave、email.mime、文档解析库）。
+          "dist/${{ steps.brand.outputs.product }}.app/Contents/MacOS/${{ steps.brand.outputs.product }}" --backend-smoke --report backend-smoke.log
+          cat backend-smoke.log
           # 平台文档：.app 里的 app 数据目录在 Contents/Frameworks 下，
           # read_manual 按 __file__ 上溯四级找根，落点就是 Contents，这里补一份。
           mkdir -p dist/${{ steps.brand.outputs.product }}.app/Contents/docs
@@ -598,6 +606,10 @@ jobs:
           # 打包校验：用产物内的 _tkinter 与 _tcl_data 实际初始化 Tcl，并确认运行时的
           # Python 库没有混入根目录。
           python "$GITHUB_WORKSPACE/scripts/check_bundle.py" dist/Copree
+          # 冻结后端冒烟：用产物自身导入 server_core 与全部后端模块，覆盖登录等请求路径上的
+          # 延迟导入（wave、email.mime、文档解析库）。
+          dist/Copree/Copree --backend-smoke --report backend-smoke.log
+          cat backend-smoke.log
           echo "bundle ok: customtkinter + PIL 已打包"
 
       - name: Create tar.gz

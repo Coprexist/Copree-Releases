@@ -14,6 +14,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 # 只影响 Windows 上的 makensis；再说跨平台传绝对路径给 python 在 Windows 上会被当成
 # /d/... 这种 MSYS 路径而打不开，索性把这件事放到读文件的那一侧。
 cp "$here"/run_packaged.py \
+   "$here"/backend_smoke.py \
    "$here"/server_core.py \
    "$here"/api_prefix.py \
    "$here"/gui.py \

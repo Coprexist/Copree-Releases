@@ -28,19 +28,22 @@ from pathlib import Path
 
 meipass = Path(sys.argv[1]).resolve()
 suffixes = tuple(importlib.machinery.EXTENSION_SUFFIXES)
+search_dirs = [meipass] + sorted(
+    path for path in meipass.glob("python3.*/lib-dynload") if path.is_dir()
+)
 candidates = [
-    path for path in meipass.iterdir()
+    path
+    for directory in search_dirs
+    for path in directory.iterdir()
     if path.is_file() and path.name.startswith("_tkinter") and path.name.endswith(suffixes)
 ]
 if not candidates:
-    raise SystemExit("产物根目录缺少 _tkinter 扩展模块")
+    raise SystemExit("产物内缺少 _tkinter 扩展模块（_MEIPASS 根目录或 python3.x/lib-dynload）")
 
 if os.name == "nt":
     dll_dir = os.add_dll_directory(str(meipass))
-    extension_path = candidates[0]
-else:
-    dll_dir = None
-    extension_path = candidates[0]
+
+extension_path = candidates[0]
 
 loader = importlib.machinery.ExtensionFileLoader("_tkinter", str(extension_path))
 spec = importlib.util.spec_from_loader("_tkinter", loader)
@@ -99,12 +102,18 @@ def _check_runtime(meipass: Path) -> None:
 
 
 def _check_tcl_library(meipass: Path) -> None:
-    candidates = (
-        list(meipass.glob("tcl*.dll"))
-        + list(meipass.glob("libtcl*.so*"))
-        + list(meipass.glob("libtcl*.dylib"))
-        + [meipass / name for name in ("Tcl", "Tcl.framework") if (meipass / name).exists()]
-    )
+    search_dirs = [meipass]
+    resources = meipass.parent / "Resources"
+    if resources.is_dir():
+        search_dirs.append(resources)
+    candidates: list[Path] = []
+    for directory in search_dirs:
+        candidates.extend(directory.glob("tcl*.dll"))
+        candidates.extend(directory.glob("libtcl*.so*"))
+        candidates.extend(directory.glob("libtcl*.dylib"))
+        candidates.extend(
+            directory / name for name in ("Tcl", "Tcl.framework") if (directory / name).exists()
+        )
     if not candidates:
         _fail("产物根目录缺少 Tcl 共享库（tcl86t.dll、libtcl8.6.so、libtcl8.6.dylib 或 Tcl.framework）")
 
