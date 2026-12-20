@@ -142,6 +142,15 @@ def _same_path(left: str, right: Path) -> bool:
     return os.path.normcase(os.path.realpath(left)) == os.path.normcase(os.path.realpath(right))
 
 
+def _under_dir(path: str, directory: Path) -> bool:
+    real_path = os.path.normcase(os.path.realpath(path))
+    real_dir = os.path.normcase(os.path.realpath(directory))
+    try:
+        return os.path.commonpath([real_path, real_dir]) == real_dir
+    except ValueError:  # Windows 不同盘符
+        return False
+
+
 def _smoke_tcl(meipass: Path, expected_version: str) -> None:
     meipass = meipass.resolve()
     try:
@@ -165,7 +174,7 @@ def _smoke_tcl(meipass: Path, expected_version: str) -> None:
     library = values.get("library")
     if not extension or not patchlevel or not library:
         _fail(f"Tcl 初始化检查缺少输出：{result.stdout.strip() or result.stderr.strip()}")
-    if not _same_path(os.path.dirname(extension), meipass):
+    if not _under_dir(extension, meipass):
         _fail(f"Tcl 初始化加载了产物外的 _tkinter：{extension}（期望位于 {meipass} 下）")
     if patchlevel != expected_version:
         _fail(
