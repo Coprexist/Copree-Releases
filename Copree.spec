@@ -25,17 +25,11 @@ elif sys.platform == 'darwin':
 else:
     _APP_ICON = None
 
-# 随包 Python 运行时：由主仓 scripts/python_runtime.py fetch 产出（CI 在 PyInstaller 之前跑）。
-# 桌面端 frozen 之后 sys.executable 指向产品本身，脚本沙箱的 run_script 另需要一份真解释器。
-# 目录不存在就跳过——这种情况产物里没有 run_script，但不至于让打包失败（本地打包不跑 fetch）。
-#
-# 这个目录不能作为 datas 交给 PyInstaller：目录里有 Python 3.12、_tkinter、tcl86t.dll 等
-# 二进制，PyInstaller 会把 datas 中的二进制重新归类并做依赖分析，把运行时版本的 Tcl/Tk 与
-# 打包解释器的同名库一起写进 _MEIPASS 根目录。根目录的 _tkinter 由打包解释器加载，Tcl 数据
-# _tcl_data 也来自打包解释器；运行时 Tcl 覆盖同名库后，启动器在 ctk.CTk() 处报 Tcl 版本冲突。
-# 因此 Windows 与 Linux 都在 PyInstaller 完成后把目录原样复制到 _MEIPASS/python。
-# macOS 的产物是 .app，注入点为 Contents/Frameworks/python，由 workflow 在 PyInstaller 之后复制。
-_runtime_dir = Path('runtime/python')
+# 随包 Python 运行时（runtime/python，由主仓 scripts/python_runtime.py fetch 产出）不在本
+# 文件中打包。目录里的二进制（python312.dll、_tkinter.pyd、tcl86t.dll 等）交给 PyInstaller
+# 后会被重新归类并做依赖分析，运行时版本的 Tcl/Tk 会覆盖 _MEIPASS 根目录里打包解释器的同名库，
+# 启动器在 ctk.CTk() 处报 Tcl 版本冲突。三平台统一在 PyInstaller 完成后由
+# scripts/inject_runtime.py 注入到 _MEIPASS/python。
 
 a = Analysis(
     ['run_packaged.py'],
@@ -170,13 +164,3 @@ if sys.platform == 'darwin':
         },
     )
 
-# 随包 Python 运行时在 PyInstaller 完成后原样注入，不经过 Analysis 与 COLLECT：目录里的
-# 二进制一旦被分析，就会与打包解释器的 Python、_tkinter、Tcl/Tk 发生同名覆盖（说明见文件
-# 上方 _runtime_dir）。落点 _internal/python 与 macOS 的 Contents/Frameworks/python 同构。
-if sys.platform != 'darwin' and _runtime_dir.is_dir():
-    import shutil
-
-    dist_runtime = Path(DISTPATH) / _BRAND_NAME / '_internal' / 'python'
-    if dist_runtime.exists():
-        raise SystemExit(f'随包 Python 运行时目标已存在，拒绝覆盖：{dist_runtime}')
-    shutil.copytree(_runtime_dir, dist_runtime)

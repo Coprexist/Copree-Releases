@@ -2,13 +2,10 @@
 
 为什么需要这一步
 ----------------
-PyInstaller 的 datas 复制默认保留符号链接，而 python-build-standalone 的 install_only
-布局里 `bin/python3` 指向 `python3.12`。macOS 上 COLLECT 会先把
-`_internal/python/bin` 误建成普通文件，随后再写 `bin/` 下的条目就
-`NotADirectoryError: [Errno 20] Not a directory`——2026-12-07 的 mac 构建失败即此。
-
-解引用还有一层好处：产物里的解释器不再依赖相对链接。安装器解压、dmg 拷贝、
-用户移动安装目录、把 tar.gz 解到别的路径，链接断了就是一个能启动但跑不了脚本的包。
+python-build-standalone 的 install_only 布局里 `bin/python3` 指向 `python3.12`。运行时
+由 scripts/inject_runtime.py 在 PyInstaller 完成后原样复制进产物；解引用成实体文件后，
+产物里的解释器不再依赖相对链接。安装器解压、dmg 拷贝、用户移动安装目录、把 tar.gz
+解到别的路径，链接断了就是一个能启动但跑不了脚本的包。
 
 用法：python scripts/deref_runtime.py [目录，默认 runtime/python]
 """

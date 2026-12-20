@@ -212,9 +212,8 @@ jobs:
         shell: bash
         run: python scripts/python_runtime.py fetch
 
-      # python-build-standalone 的 bin/python3 是符号链接。PyInstaller 复制 datas 时按原样
-      # 保留链接，macOS 的 COLLECT 因此把 _internal/python/bin 误建成文件，随后写 bin/ 下的
-      # 条目就 NotADirectoryError。先解引用成实体文件，产物也不依赖相对链接。
+      # python-build-standalone 的 bin/python3 是指向 python3.12 的符号链接。注入前先解引用成
+      # 实体文件，产物不再依赖构建机上的相对链接；PyInstaller 不处理 runtime/python（见 Copree.spec）。
       - name: Dereference runtime symlinks
         working-directory: source
         shell: bash
@@ -234,6 +233,11 @@ jobs:
             echo "::error title=PyInstaller 失败 exit $status::$(tail -c 2000 /tmp/pyinstaller.log | paste -sd'|' -)"
             exit "$status"
           fi
+
+      - name: Inject bundled Python runtime
+        working-directory: source
+        shell: bash
+        run: python "$GITHUB_WORKSPACE/scripts/inject_runtime.py" --runtime runtime/python --bundle dist/Copree
 
       - name: Verify GUI bundle
         shell: bash
@@ -260,8 +264,8 @@ jobs:
               exit 1
             fi
           done
-          # Tcl/Tk 与随包运行时的版本守卫：runtime 的二进制若被 PyInstaller 分析，会把 3.12 的
-          # tcl86t.dll 写进根目录，_tkinter 与 _tcl_data 的版本不一致，启动器起不来。
+          # 打包校验：用产物内的 _tkinter 与 _tcl_data 实际初始化 Tcl，并确认运行时的
+          # Python 库没有混入根目录。
           python "$GITHUB_WORKSPACE/scripts/check_bundle.py" dist/Copree
           # 平台文档：read_manual 找 docs/guides/用户手册.md。spec 把 guides 放进 _MEIPASS，
           # 这里再往可执行文件旁放一份——安装包按 dist/Copree 整目录打包，文档随之落地。
@@ -390,9 +394,8 @@ jobs:
         shell: bash
         run: python scripts/python_runtime.py fetch
 
-      # python-build-standalone 的 bin/python3 是符号链接。PyInstaller 复制 datas 时按原样
-      # 保留链接，macOS 的 COLLECT 因此把 _internal/python/bin 误建成文件，随后写 bin/ 下的
-      # 条目就 NotADirectoryError。先解引用成实体文件，产物也不依赖相对链接。
+      # python-build-standalone 的 bin/python3 是指向 python3.12 的符号链接。注入前先解引用成
+      # 实体文件，产物不再依赖构建机上的相对链接；PyInstaller 不处理 runtime/python（见 Copree.spec）。
       - name: Dereference runtime symlinks
         working-directory: source
         shell: bash
@@ -413,22 +416,10 @@ jobs:
             exit "$status"
           fi
 
-      # macOS 的产物是 .app，_MEIPASS 指向 Contents/Frameworks，所以随包解释器的落点是
-      # Contents/Frameworks/python——与其它平台的 _MEIPASS/python 同构，_resolve_interpreter
-      # 不需要平台分叉。这一侧不走 spec 的 datas：COLLECT 处理该目录会报
-      # NotADirectoryError（原因见 Copree.spec 里的注释）。
       - name: Inject bundled Python runtime
         working-directory: source
         shell: bash
-        run: |
-          set -euo pipefail
-          test -d runtime/python || { echo "缺少 runtime/python：fetch 没跑或失败" >&2; exit 1; }
-          frameworks="dist/${{ steps.brand.outputs.product }}.app/Contents/Frameworks"
-          mkdir -p "$frameworks"
-          rm -rf "$frameworks/python"
-          cp -R runtime/python "$frameworks/python"
-          # 立刻跑一次：解释器起不来就不该继续往下打成 dmg。
-          "$frameworks/python/bin/python3" -c 'import sys; print("runtime ok:", sys.version.split()[0])'
+        run: python "$GITHUB_WORKSPACE/scripts/inject_runtime.py" --runtime runtime/python --bundle "dist/${{ steps.brand.outputs.product }}.app"
 
       - name: Verify GUI bundle
         shell: bash
@@ -455,6 +446,9 @@ jobs:
               exit 1
             fi
           done
+          # 打包校验：用产物内的 _tkinter 与 _tcl_data 实际初始化 Tcl，并确认运行时的
+          # Python 库没有混入根目录。
+          python "$GITHUB_WORKSPACE/scripts/check_bundle.py" "dist/${{ steps.brand.outputs.product }}.app"
           # 平台文档：.app 里的 app 数据目录在 Contents/Frameworks 下，
           # read_manual 按 __file__ 上溯四级找根，落点就是 Contents，这里补一份。
           mkdir -p dist/${{ steps.brand.outputs.product }}.app/Contents/docs
@@ -549,9 +543,8 @@ jobs:
         shell: bash
         run: python scripts/python_runtime.py fetch
 
-      # python-build-standalone 的 bin/python3 是符号链接。PyInstaller 复制 datas 时按原样
-      # 保留链接，macOS 的 COLLECT 因此把 _internal/python/bin 误建成文件，随后写 bin/ 下的
-      # 条目就 NotADirectoryError。先解引用成实体文件，产物也不依赖相对链接。
+      # python-build-standalone 的 bin/python3 是指向 python3.12 的符号链接。注入前先解引用成
+      # 实体文件，产物不再依赖构建机上的相对链接；PyInstaller 不处理 runtime/python（见 Copree.spec）。
       - name: Dereference runtime symlinks
         working-directory: source
         shell: bash
@@ -571,6 +564,11 @@ jobs:
             echo "::error title=PyInstaller 失败 exit $status::$(tail -c 2000 /tmp/pyinstaller.log | paste -sd'|' -)"
             exit "$status"
           fi
+
+      - name: Inject bundled Python runtime
+        working-directory: source
+        shell: bash
+        run: python "$GITHUB_WORKSPACE/scripts/inject_runtime.py" --runtime runtime/python --bundle dist/Copree
 
       - name: Verify GUI bundle
         shell: bash
@@ -597,8 +595,8 @@ jobs:
               exit 1
             fi
           done
-          # Tcl/Tk 与随包运行时的版本守卫：runtime 的二进制若被 PyInstaller 分析，会把 3.12 的
-          # tcl86t.dll 写进根目录，_tkinter 与 _tcl_data 的版本不一致，启动器起不来。
+          # 打包校验：用产物内的 _tkinter 与 _tcl_data 实际初始化 Tcl，并确认运行时的
+          # Python 库没有混入根目录。
           python "$GITHUB_WORKSPACE/scripts/check_bundle.py" dist/Copree
           echo "bundle ok: customtkinter + PIL 已打包"
 
